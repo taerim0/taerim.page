@@ -437,6 +437,44 @@ a.pill:hover { text-decoration: underline; }
 .activity-badge { display: inline-block; padding: 0 6px; border: 1px solid var(--accent); border-radius: 4px; color: var(--accent); font-size: .8em; font-weight: 600; }
 .activity-english { margin-bottom: 16px; }
 .activity-english summary { cursor: pointer; color: var(--muted); margin-bottom: 8px; }
+/* 설계 21: 활동 화면 다듬기 — 넓은 화면 목록 | 쓰기 | 미리보기 (프로젝트 화면은 act-* 없이 위 틀 그대로) */
+main.activities-main { max-width: 1480px; }
+.act-page { grid-template-columns: 260px minmax(0, 1fr); }
+.act-page .act-preview { grid-column: 2; margin: 0; }
+@media (min-width: 1200px) {
+  .act-page { grid-template-columns: 260px minmax(0, 1fr) minmax(0, 1fr); }
+  .act-page .act-preview { grid-column: 3; position: sticky; top: 16px; max-height: calc(100vh - 32px); overflow-y: auto; }
+}
+@media (max-width: 799px) { .act-page { grid-template-columns: 1fr; } .act-page .act-preview { grid-column: 1; } .act-page .activity-side { position: static; } }
+.act-search { width: 100%; box-sizing: border-box; margin: 4px 0 10px; padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; font: inherit; }
+.act-list { max-height: calc(100vh - 220px); overflow-y: auto; }
+.act-year + .act-year { margin-top: 10px; }
+.act-year-head { margin: 0 0 4px; padding: 0 8px; font-size: .8em; font-weight: 700; color: var(--text); }
+.act-items { list-style: none; margin: 0; padding: 0; }
+.act-item { display: flex; flex-direction: column; gap: 2px; width: 100%; padding: 6px 8px; border: 0; border-radius: 6px; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.act-item:hover { background: var(--hover, rgba(127, 127, 127, .12)); }
+.act-item[aria-current="true"] { background: rgba(127, 127, 127, .2); }
+.act-item[aria-current="true"] .act-item-title { font-weight: 600; }
+.act-item-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.act-item-meta { display: flex; gap: 6px; align-items: center; font-size: .8em; font-variant-numeric: tabular-nums; }
+.act-item-en { padding: 0 4px; border: 1px solid var(--line); border-radius: 4px; font-size: .9em; }
+.act-form-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 8px; }
+.act-form-head p { margin: 0; }
+.act-lang { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+.act-lang-button { padding: 4px 12px; border: 0; background: var(--card); color: var(--muted); font: inherit; font-size: .9em; cursor: pointer; }
+.act-lang-button + .act-lang-button { border-left: 1px solid var(--line); }
+.act-lang-button[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+.act-lang-dot { margin-left: 4px; font-size: .7em; vertical-align: 1px; }
+.act-chips { display: flex; flex-wrap: wrap; gap: 6px; margin: -4px 0 12px; }
+.act-chips[hidden] { display: none; }
+.act-chip { padding: 1px 8px; border: 1px solid var(--accent-line); border-radius: 999px; background: none; color: var(--accent); font: inherit; font-size: .8em; cursor: pointer; }
+.act-chip:hover, .act-chip[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-soft); }
+.act-body-tools { display: flex; gap: 6px; align-items: center; }
+.act-help { width: 28px; height: 28px; margin-left: 0; }
+.act-body { min-height: 360px; max-height: 70vh; overflow-y: auto; box-sizing: border-box; line-height: 1.6; }
+.act-actions { position: sticky; bottom: 0; z-index: 2; justify-content: flex-end; background: var(--card); }
+.act-actions #saved-at { margin-right: auto; }
+.act-untranslated { margin: 0 0 6px; font-size: .85em; }
 
 /* ── 이미지 정리 화면 (images.html, 설계 11-16) ── */
 .image-help { margin: 0 0 12px; font-size: .9em; }

@@ -22,9 +22,12 @@ export interface AssetFetcher {
  *   /posts/translate/:id/:lang → translate.html  번역본 편집 (지원 언어만, 설계 12-10)
  *   /tags             → tags.html    태그
  *   /settings         → settings.html 사이트 설정 (설계 15-3)
- *   /activities           → activities.html 활동 쓰기 (설계 15-5)
- *   /projects             → projects.html   프로젝트 (설계 18)
- *   /projects/edit/:id    → project-edit.html 프로젝트 본문 편집 (설계 18-7)
+ *   /activities           → activities.html 활동 목록 (설계 15-5, 23)
+ *   /activities/new       → activity-edit.html 새 활동 (설계 23)
+ *   /activities/edit/:id  → activity-edit.html 활동 고치기
+ *   /projects             → projects.html   프로젝트 목록 (설계 18, 23)
+ *   /projects/new         → project-edit.html 새 프로젝트 (설계 23)
+ *   /projects/edit/:id    → project-edit.html 프로젝트 고치기 (정보·본문, 설계 18-7, 23)
  *   /trash            → trash.html   휴지통
  *   /assets/…         → 그대로       CSS·JS
  */
@@ -42,7 +45,10 @@ export function createPageRoutes(assets: AssetFetcher): Hono<AdminEnv> {
   pages.get("/tags", serve("/tags.html"));
   pages.get("/settings", serve("/settings.html"));
   pages.get("/activities", serve("/activities.html"));
+  pages.get("/activities/new", serve("/activity-edit.html"));
+  pages.get("/activities/edit/:id{[1-9][0-9]*}", serve("/activity-edit.html"));
   pages.get("/projects", serve("/projects.html"));
+  pages.get("/projects/new", serve("/project-edit.html"));
   pages.get("/projects/edit/:id{[1-9][0-9]*}", serve("/project-edit.html"));
   pages.get("/images", serve("/images.html"));
   pages.get("/trash", serve("/trash.html"));

@@ -6,11 +6,12 @@
   <title>활동 · taerim.page 관리자</title>
   <link rel="stylesheet" href="/assets/admin.css">
   <script src="/assets/theme.js"></script>
+  <link rel="stylesheet" href="/assets/katex/katex.min.css">
   <script type="module" src="/assets/activities.js"></script>
   <script type="module" src="/assets/deploy.js"></script>
 </head>
-<body>
-  <!-- 활동 (설계 15-5, 15-8, 예전 이름 이슈): 아카이브·홈에 보이는 짧은 기록. 저장 후 [배포]하면 공개 사이트에 반영 -->
+<body class="admin-list-body">
+  <!-- 활동 목록 (설계 15-5, 23): 글 목록(M-6)과 같은 틀. 쓰기는 /activities/new · /activities/edit/:id -->
   <header class="topbar">
     <!-- 머리글 (설계 16-11): 모든 관리자 화면이 같은 모양. 배포 상태·버튼은 deploy.js, 다크 버튼은 theme.js -->
     <div class="topbar-inner">
@@ -32,141 +33,29 @@
     </div>
   </header>
 
-  <main class="activities-main">
-    <p id="loading" class="muted">불러오는 중…</p>
-    <!-- 설계 21: 넓은 화면은 목록 | 쓰기 | 미리보기 세 칸 -->
-    <div id="activities" class="activities-page act-page" hidden>
-      <!-- 왼쪽: 목록 (찾기 + 연도 묶음) -->
-      <aside class="activity-side">
-        <div class="activity-side-head">
-          <h1 class="settings-heading">활동</h1>
-          <button id="new-activity" class="button primary" type="button">+ 새 활동</button>
-        </div>
-        <p class="muted activity-help">아카이브에 글과 함께, 홈에는 최근 10개가 보여요. 자기 페이지는 없어요.</p>
-        <input id="activity-search" class="act-search" type="search" autocomplete="off" placeholder="제목 · 꼬리표 · 내용 찾기" aria-label="활동 찾기">
-        <div id="activity-list" class="act-list"></div>
-        <p id="activity-empty" class="muted" hidden>아직 활동이 없어요.</p>
-        <p id="activity-no-match" class="muted" hidden>찾는 활동이 없어요.</p>
-      </aside>
-
-      <!-- 가운데: 쓰기 -->
-      <form id="activity-form" class="activity-form act-form" novalidate>
-        <div class="act-form-head">
-          <p id="editing-label" class="muted">새 활동</p>
-          <div class="act-lang" role="group" aria-label="쓰는 언어">
-            <button type="button" class="act-lang-button" data-lang="ko" aria-pressed="true">한국어</button>
-            <button type="button" class="act-lang-button" data-lang="en" aria-pressed="false">영어<span id="en-dot" class="act-lang-dot" hidden aria-label="(내용 있음)">●</span></button>
-          </div>
-        </div>
-
-        <div class="activity-row">
-          <div class="field activity-date">
-            <label for="date">날짜</label>
-            <input id="date" name="date" type="date" required>
-            <p class="field-error" data-error-for="date"></p>
-          </div>
-
-          <!-- 한국어 -->
-          <div class="field activity-label" data-lang-pane="ko">
-            <label for="label">꼬리표 (비우면 "활동")</label>
-            <input id="label" name="label" type="text" autocomplete="off" list="label-options" placeholder="활동">
-            <div class="field-foot">
-              <p class="field-error" data-error-for="label"></p>
-              <span class="count" data-count-for="label"></span>
-            </div>
-          </div>
-          <div class="field activity-title" data-lang-pane="ko">
-            <label for="title">제목</label>
-            <input id="title" name="title" type="text" autocomplete="off" required>
-            <div class="field-foot">
-              <p class="field-error" data-error-for="title"></p>
-              <span class="count" data-count-for="title"></span>
-            </div>
-          </div>
-
-          <!-- 영어 (비우면 영어 페이지에도 한국어) -->
-          <div class="field activity-label" data-lang-pane="en" hidden>
-            <label for="labelEn">꼬리표 (영어)</label>
-            <input id="labelEn" name="labelEn" type="text" autocomplete="off" lang="en" list="label-en-options" placeholder="Activity">
-            <div class="field-foot">
-              <p class="field-error" data-error-for="labelEn"></p>
-              <span class="count" data-count-for="labelEn"></span>
-            </div>
-          </div>
-          <div class="field activity-title" data-lang-pane="en" hidden>
-            <label for="titleEn">제목 (영어, 비우면 한국어)</label>
-            <input id="titleEn" name="titleEn" type="text" autocomplete="off" lang="en">
-            <div class="field-foot">
-              <p class="field-error" data-error-for="titleEn"></p>
-              <span class="count" data-count-for="titleEn"></span>
-            </div>
-          </div>
-        </div>
-
-        <!-- 자주 쓴 꼬리표 (누르면 꼬리표 칸에) -->
-        <div id="label-chips" class="act-chips" aria-label="자주 쓴 꼬리표"></div>
-
-        <div class="field">
-          <div class="activity-body-head">
-            <label id="body-label" for="body">내용 (Markdown, 비워도 됨)</label>
-            <div class="act-body-tools">
-              <button id="callout-help-button" class="help-button act-help" type="button" aria-haspopup="dialog" aria-label="콜아웃 도움말" title="콜아웃 도움말">?</button>
-              <button id="image-button" class="button" type="button" title="붙여넣기·끌어놓기도 돼요">이미지</button>
-              <input id="image-file" type="file" accept="image/png,image/jpeg,image/webp,image/gif" multiple hidden>
-            </div>
-          </div>
-          <div data-lang-pane="ko">
-            <textarea id="body" name="body" class="activity-body-input act-body" spellcheck="false" aria-labelledby="body-label"></textarea>
-            <div class="field-foot">
-              <p class="field-error" data-error-for="body"></p>
-              <span class="count" data-count-for="body"></span>
-            </div>
-          </div>
-          <div data-lang-pane="en" hidden>
-            <textarea id="bodyEn" name="bodyEn" class="activity-body-input act-body" spellcheck="false" lang="en" aria-label="내용 (영어, 비우면 한국어)" placeholder="비우면 영어 페이지에도 한국어 내용"></textarea>
-            <div class="field-foot">
-              <p class="field-error" data-error-for="bodyEn"></p>
-              <span class="count" data-count-for="bodyEn"></span>
-            </div>
-          </div>
-        </div>
-
-        <!-- 저장 줄: 쓰기 칸 아래에 붙어 있음 -->
-        <div class="actions act-actions">
-          <span id="saved-at" class="muted"></span>
-          <span id="dirty-mark" class="dirty" hidden>저장 안 됨</span>
-          <button id="duplicate" class="button" type="button" hidden title="이 내용으로 새 활동 (날짜는 오늘)">복제</button>
-          <button id="delete" class="button danger" type="button" hidden>지우기</button>
-          <button id="save" class="button primary" type="submit" title="Ctrl+S">저장</button>
-        </div>
-        <!-- 이미 쓴 꼬리표 고르기 (activities.js가 채움) -->
-        <datalist id="label-options"></datalist>
-        <datalist id="label-en-options"></datalist>
-      </form>
-
-      <!-- 오른쪽: 미리보기 (넓은 화면에서는 화면에 붙어 있음) -->
-      <section class="activity-preview act-preview" aria-label="미리보기">
-        <p id="preview-note" class="muted">미리보기 (아카이브 모양, 공개 사이트에서는 접힌 채 시작)</p>
-        <div class="activity-preview-box">
-          <p class="activity-preview-title"><span id="preview-label" class="activity-badge">활동</span> <span id="preview-title"></span></p>
-          <p id="preview-untranslated" class="muted act-untranslated" hidden>영어 내용이 없어서 한국어로 보여요</p>
-          <article id="preview" class="preview"></article>
-        </div>
-      </section>
+  <main class="list-page">
+    <div class="list-toolbar">
+      <h1 class="list-title">활동</h1>
+      <!-- 꼬리표: 전체 + 많이 쓴 4개 + 기타 (activities.js가 채움) -->
+      <div id="label-filter" class="segmented" role="group" aria-label="꼬리표"></div>
+      <div class="segmented" role="group" aria-label="영어">
+        <button type="button" data-en="">전체</button>
+        <button type="button" data-en="yes">EN 있음 <span class="seg-count" data-count="en-yes"></span></button>
+        <button type="button" data-en="no">EN 없음 <span class="seg-count" data-count="en-no"></span></button>
+      </div>
+      <span class="toolbar-gap"></span>
+      <input id="search" class="list-search" type="search" placeholder="제목 · 내용 · #꼬리표로 찾기" aria-label="제목·내용으로 찾기 (#꼬리표를 쓰면 그 꼬리표로 거름)" autocomplete="off">
+      <a class="button primary" href="/activities/new">+ 새 활동</a>
     </div>
 
-    <dialog id="callout-help" class="meta-dialog help-dialog" aria-labelledby="callout-help-title">
-      <div class="meta-form">
-        <div class="meta-head">
-          <h2 id="callout-help-title">콜아웃 도움말</h2>
-          <button class="meta-x" type="button" data-close aria-label="닫기">×</button>
-        </div>
-        <div class="meta-body">
-          <div id="callout-help-rows" class="help-rows"></div>
-          <p class="muted help-note">제목 바꾸기 <code>&gt; [!WARNING] 배포 전에</code> · 접힌 채 <code>[!NOTE]-</code> · 펼친 채 접기 <code>[!NOTE]+</code> · 둘째 줄부터 <code>&gt; 내용</code> · 종류는 대소문자 상관없음</p>
-        </div>
-      </div>
-    </dialog>
+    <div class="list-layout">
+      <section class="list-card" aria-label="활동 목록">
+        <p id="summary" class="list-summary muted" aria-live="polite"></p>
+        <ul id="activity-list" class="admin-rows"></ul>
+        <nav id="pager" class="list-pager" aria-label="페이지"></nav>
+      </section>
+      <aside id="detail" class="detail-card" aria-label="고른 활동" hidden></aside>
+    </div>
   </main>
 </body>
 </html>

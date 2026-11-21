@@ -1,433 +1,312 @@
 // @ts-check
 /**
- * 활동 화면 (/activities, 설계 15-5, 15-8, 21)
- * - 넓은 화면은 목록 | 쓰기 | 미리보기 세 칸 (CSS). 미리보기는 아카이브에 보일 모양 (글 편집과 같은 렌더러)
- * - 목록: 찾기(제목·꼬리표·내용) + 연도 묶음, 줄마다 꼬리표 칩 · 제목 · 날짜 · EN
- * - [+ 새 활동]는 빈 칸(날짜 = 오늘), [복제]는 지금 내용을 담은 새 활동(날짜 = 오늘, 저장 전)
- * - [한국어] [영어] 전환: 꼬리표·제목·내용 칸이 그 언어로, 미리보기도 그 언어 모양 (빈 영어 칸은 한국어로 채움 — 공개 사이트와 같은 규칙)
- * - 내용 칸: 글 편집과 같은 Tab 들여쓰기 · 단축키 · 이미지(버튼·붙여넣기·끌어놓기) · 콜아웃 도움말
- * - 저장 = 새 활동면 POST, 있던 거면 PUT. 칸별 오류는 칸 아래 (영어 칸 오류면 영어로 전환). 공개 사이트는 [배포]해야 바뀜
- * - 자주 쓴 꼬리표는 칩으로 (누르면 꼬리표 칸에), datalist도 그대로
- * - 지우기 = 확인 후 바로 지움 (휴지통 없음)
- * - 저장 안 하고 다른 활동으로 가거나 떠나면 확인
+ * 활동 목록 (/activities, 설계 15-5, 23) — 글 목록(list.js, 시안 M-6)과 같은 틀
+ * - 위: 꼬리표(전체 · 많이 쓴 4개 · 기타 + 개수) · 영어(있음·없음) · 찾기(제목·내용, "#꼬리표"는 꼬리표로 거름) · [+ 새 활동]
+ * - 왼쪽 목록: 줄마다 [꼬리표] 제목 / 날짜 · 내용 첫 줄, 오른쪽 칸에 EN · 글자 수. 20개씩 이전·다음
+ * - 오른쪽 상세(넓은 화면): 한 번 누르면 고르기, 두 번 누르거나 Enter면 편집. ↑↓로 줄 옮기기. 좁은 화면은 누르면 바로 편집
+ * - 활동은 몇 개 안 돼서 한 번에 다 받아 브라우저에서 거름 (API는 그대로)
+ * - 조건·고른 것은 주소(?label=…&en=…&q=…&page=…&id=…)에 → 새로고침·뒤로 가기 그대로
  */
 import { ApiError, activitiesApi } from "./api.js";
-import { bindCalloutHelp } from "./callout-help.js";
 import { bindCodeCopy, loadEmbedsFor, loadHighlighterFor, loadMathFor } from "./code-blocks.js";
-import { bindImageUpload } from "./image-upload.js";
-import { bindIndent } from "./indent.js";
 import { charCount, renderMarkdown } from "./lib.js";
-import { bindShortcuts } from "./shortcuts.js";
-import { clearNotice, confirmDialog, el, formatDateTime, notify } from "./ui.js";
+import { clearNotice, el, notify, setQuery, showFlash } from "./ui.js";
 
 /** @typedef {import("./api.js").Activity} Activity */
-/** @typedef {import("./api.js").ActivityInput} ActivityInput */
-/** @typedef {"ko" | "en"} Lang */
+/** @typedef {"" | "yes" | "no"} EnFilter */
+/** 화면 상태 = 주소의 ?… (label: "" = 전체, "-" = 기타, 그 밖 = 그 꼬리표) @typedef {{ label: string, en: EnFilter, q: string, page: number, id: number | null }} ListState */
 
-const FIELDS = /** @type {const} */ (["date", "label", "title", "body", "labelEn", "titleEn", "bodyEn"]);
-const EN_FIELDS = /** @type {const} */ (["labelEn", "titleEn", "bodyEn"]);
-/** 서버 제한과 같게 (src/activities/activities.ts ACTIVITY_LIMITS) */
-const LIMITS = { label: 20, title: 100, body: 5000, labelEn: 20, titleEn: 100, bodyEn: 5000 };
-/** 자주 쓴 꼬리표 칩 수 (설계 21-5) */
-const CHIP_COUNT = 6;
-const DEFAULT_LABEL = { ko: "활동", en: "Activity" };
+/** 공개 사이트 주소 ([아카이브에서 보기]) */
+const SITE_ORIGIN = "https://taerim.page";
+/** 이 폭 이상이면 오른쪽 상세 (CSS의 .list-layout과 같게) */
+const WIDE = matchMedia("(min-width: 1000px)");
+const PAGE_SIZE = 20;
+/** 꼬리표 나눔 버튼에 따로 보일 수 (나머지는 "기타") */
+const LABEL_BUTTONS = 4;
+/** 꼬리표를 비운 활동이 보이는 이름 */
+const DEFAULT_LABEL = "활동";
+/** "기타" 값 */
+const OTHERS = "-";
 
-/** @param {string} id */
-const $ = (id) => /** @type {HTMLElement} */ (document.getElementById(id));
-const form = /** @type {HTMLFormElement} */ ($("activity-form"));
-const inputs = /** @type {Record<typeof FIELDS[number], HTMLInputElement | HTMLTextAreaElement>} */ (
-  Object.fromEntries(FIELDS.map((field) => [field, $(field)]))
-);
-const saveButton = /** @type {HTMLButtonElement} */ ($("save"));
-const deleteButton = /** @type {HTMLButtonElement} */ ($("delete"));
-const duplicateButton = /** @type {HTMLButtonElement} */ ($("duplicate"));
-const searchInput = /** @type {HTMLInputElement} */ ($("activity-search"));
-const preview = $("preview");
-
-/** @type {Activity[]} */
-let activities = [];
-/** 지금 고치는 활동 (새 활동면 null) @type {Activity | null} */
-let current = null;
-/** 마지막으로 저장된(또는 불러온) 칸 값 */
-let saved = /** @type {Record<string, string>} */ ({});
-let busy = false;
-/** 지금 쓰는 언어 @type {Lang} */
-let lang = "ko";
-
-/** 오늘 (한국 날짜) YYYY-MM-DD */
-function today() {
-  return new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Seoul" }).format(new Date());
-}
-
-const snapshot = () => Object.fromEntries(FIELDS.map((field) => [field, inputs[field].value]));
-const isDirty = () => FIELDS.some((field) => inputs[field].value !== (saved[field] ?? ""));
-const hasEnglish = () => EN_FIELDS.some((field) => inputs[field].value.trim() !== "");
-
-/** 지금 칸 값 → 서버에 보낼 모양 (빈 영어 칸은 null) @returns {ActivityInput} */
-function currentInput() {
-  const optional = (/** @type {string} */ value) => (value.trim() === "" ? null : value);
+/** @returns {ListState} */
+function readState() {
+  const params = new URLSearchParams(location.search);
+  const en = params.get("en");
+  const page = Number(params.get("page"));
+  const id = Number(params.get("id"));
   return {
-    date: inputs.date.value,
-    label: optional(inputs.label.value),
-    title: inputs.title.value,
-    body: inputs.body.value,
-    labelEn: optional(inputs.labelEn.value),
-    titleEn: optional(inputs.titleEn.value),
-    bodyEn: optional(inputs.bodyEn.value),
+    label: params.get("label") ?? "",
+    en: en === "yes" || en === "no" ? en : "",
+    q: params.get("q") ?? "",
+    page: Number.isInteger(page) && page >= 1 ? page : 1,
+    id: Number.isInteger(id) && id >= 1 ? id : null,
   };
 }
 
-/**
- * 칸 채우기
- * @param {Activity | null} activity 고칠 활동 (새 활동면 null)
- * @param {Partial<Record<typeof FIELDS[number], string>>} [draft] 새 활동에 미리 넣을 값 (복제)
- */
-function fill(activity, draft) {
-  current = activity;
-  for (const field of FIELDS) inputs[field].value = activity?.[field] ?? "";
-  if (!activity) inputs.date.value = today();
-  saved = snapshot();
-  if (draft) for (const [field, value] of Object.entries(draft)) inputs[/** @type {typeof FIELDS[number]} */ (field)].value = value ?? "";
-  $("editing-label").textContent = activity ? `활동 #${activity.id} 고치기` : draft ? "새 활동 (복제)" : "새 활동";
-  $("saved-at").textContent = activity ? `저장 ${formatDateTime(activity.updatedAt)}` : "";
-  deleteButton.hidden = activity === null;
-  duplicateButton.hidden = activity === null;
-  clearErrors();
-  renderList();
-  refresh();
-  for (const textarea of [inputs.body, inputs.bodyEn]) {
-    textarea.style.height = "";
-    grow(/** @type {HTMLTextAreaElement} */ (textarea));
+/** @param {ListState} state @param {{ replace?: boolean }} [options] */
+function writeState(state, options = {}) {
+  const params = new URLSearchParams();
+  if (state.label) params.set("label", state.label);
+  if (state.en) params.set("en", state.en);
+  if (state.q.trim()) params.set("q", state.q.trim());
+  if (state.page > 1) params.set("page", String(state.page));
+  if (state.id !== null) params.set("id", String(state.id));
+  if (options.replace) {
+    const search = params.toString();
+    history.replaceState(null, "", search ? `?${search}` : location.pathname);
+  } else setQuery(params);
+}
+
+/** 조건을 바꾸고 다시 그린다. 조건이 바뀌면 1쪽부터, 고른 것은 새로 @param {Partial<ListState>} change */
+function update(change) {
+  writeState({ ...readState(), page: 1, id: null, ...change });
+  render();
+}
+
+const list = /** @type {HTMLUListElement} */ (document.getElementById("activity-list"));
+const summary = /** @type {HTMLElement} */ (document.getElementById("summary"));
+const pager = /** @type {HTMLElement} */ (document.getElementById("pager"));
+const detail = /** @type {HTMLElement} */ (document.getElementById("detail"));
+const search = /** @type {HTMLInputElement} */ (document.getElementById("search"));
+
+/** @type {Activity[]} 전부 (최신 순) */
+let activities = [];
+/** 지금 쪽에 보이는 것 @type {Activity[]} */
+let items = [];
+/** 꼬리표 버튼에 따로 보이는 꼬리표 (많이 쓴 순) @type {string[]} */
+let topLabels = [];
+
+const labelOf = (/** @type {Activity} */ activity) => activity.label || DEFAULT_LABEL;
+const hasEnglish = (/** @type {Activity} */ activity) => Boolean(activity.labelEn || activity.titleEn || activity.bodyEn);
+
+/** 내용 첫 줄 (Markdown 기호를 대충 걷어 냄) @param {string} body */
+function firstLine(body) {
+  const line = body.split("\n").map((text) => text.trim()).find((text) => text !== "" && !text.startsWith("```")) ?? "";
+  return line.replace(/^[>#\-*\d.\s]+/, "").replace(/\[!\w+\][+-]?/, "").replace(/[*_`]/g, "").trim();
+}
+
+/** 찾기 글자 → 낱말 + 꼬리표 ("#수상 대회" → words ["대회"], labels ["수상"]) @param {string} text */
+function parseSearch(text) {
+  const labels = [];
+  const words = [];
+  for (const word of text.trim().split(/\s+/).filter(Boolean)) {
+    if (word.startsWith("#") && word.length > 1) labels.push(word.slice(1).toLowerCase());
+    else words.push(word.toLowerCase());
   }
+  return { words, labels };
 }
 
-function refresh() {
-  const dirty = isDirty();
-  $("dirty-mark").hidden = !dirty;
-  saveButton.disabled = busy || (current !== null && !dirty);
-  deleteButton.disabled = busy;
-  duplicateButton.disabled = busy;
-  $("en-dot").hidden = !hasEnglish();
-  for (const [field, max] of Object.entries(LIMITS)) {
-    const target = document.querySelector(`[data-count-for="${field}"]`);
-    if (!target) continue;
-    const count = charCount(inputs[/** @type {keyof typeof LIMITS} */ (field)].value);
-    target.textContent = `${count.toLocaleString("ko-KR")} / ${max.toLocaleString("ko-KR")}자`;
-    target.className = `count${count > max ? " over" : count > max * 0.9 ? " warn" : ""}`;
-  }
-  renderChips();
-  schedulePreview();
+/** @param {ListState} state */
+function filtered(state) {
+  const { words, labels } = parseSearch(state.q);
+  return activities.filter((activity) => {
+    const label = labelOf(activity);
+    if (state.label === OTHERS ? topLabels.includes(label) : state.label && label !== state.label) return false;
+    if (state.en === "yes" && !hasEnglish(activity)) return false;
+    if (state.en === "no" && hasEnglish(activity)) return false;
+    if (labels.length > 0 && !labels.every((wanted) => [label, activity.labelEn ?? ""].some((name) => name.toLowerCase().includes(wanted)))) return false;
+    const haystack = [activity.title, activity.body, activity.titleEn ?? "", activity.bodyEn ?? ""].join("\n").toLowerCase();
+    return words.every((word) => haystack.includes(word));
+  });
 }
 
-// ── 언어 전환 (설계 21-6) ─────────────────────────────
-
-/** @param {Lang} next @param {boolean} [focus] */
-function setLang(next, focus = false) {
-  lang = next;
-  for (const pane of document.querySelectorAll("[data-lang-pane]")) {
-    /** @type {HTMLElement} */ (pane).hidden = /** @type {HTMLElement} */ (pane).dataset.langPane !== lang;
-  }
-  for (const button of document.querySelectorAll(".act-lang-button")) {
-    button.setAttribute("aria-pressed", String(/** @type {HTMLElement} */ (button).dataset.lang === lang));
-  }
-  $("body-label").setAttribute("for", lang === "ko" ? "body" : "bodyEn");
-  bodyInput().style.height = "";
-  grow(bodyInput());
-  if (focus) (lang === "ko" ? inputs.title : inputs.titleEn).focus();
-  refresh();
+function render() {
+  const state = readState();
+  renderFilters(state);
+  const shown = filtered(state);
+  const totalPages = Math.max(1, Math.ceil(shown.length / PAGE_SIZE));
+  const page = Math.min(state.page, totalPages);
+  items = shown.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
+  const filteredOut = Boolean(state.label || state.en || state.q.trim());
+  summary.textContent = shown.length === 0 ? (filteredOut ? "조건에 맞는 활동이 없어요." : "아직 활동이 없어요. ‘+ 새 활동’으로 첫 활동을 써 보세요.") : "";
+  summary.hidden = shown.length !== 0;
+  const selected = items.find((activity) => activity.id === state.id) ?? items[0] ?? null;
+  if (selected?.id !== state.id || page !== state.page) writeState({ ...state, page, id: selected?.id ?? null }, { replace: true });
+  list.replaceChildren(...items.map((activity) => activityRow(activity, activity.id === selected?.id)));
+  renderDetail(selected);
+  renderPager(page, totalPages);
 }
 
-const bodyInput = () => /** @type {HTMLTextAreaElement} */ (lang === "ko" ? inputs.body : inputs.bodyEn);
-const labelInput = () => /** @type {HTMLInputElement} */ (lang === "ko" ? inputs.label : inputs.labelEn);
-
-/** 내용 칸이 쓰는 만큼 늘어나게 (최대 높이는 CSS max-height, 그 뒤로는 칸 안에서 스크롤) @param {HTMLTextAreaElement} textarea */
-function grow(textarea) {
-  if (textarea.offsetParent === null) return;
-  textarea.style.height = "auto";
-  textarea.style.height = `${textarea.scrollHeight + 2}px`;
-}
-
-// ── 미리보기 ──────────────────────────────────────────
-
-let previewTimer = 0;
-function schedulePreview() {
-  clearTimeout(previewTimer);
-  previewTimer = window.setTimeout(renderPreview, 150);
-}
-
-/** 미리보기 (렌더러가 HTML을 막고 안전하게 만든 결과만 넣는다). 영어는 빈 칸을 한국어로 채움 */
-function renderPreview() {
-  const english = lang === "en";
-  const pick = (/** @type {string} */ en, /** @type {string} */ ko) => (english && en.trim() !== "" ? en : ko);
-  const bodyEn = inputs.bodyEn.value;
-  const body = pick(bodyEn, inputs.body.value);
-  loadHighlighterFor(body, renderPreview);
-  loadMathFor(body, renderPreview);
-  loadEmbedsFor(body, renderPreview);
-  const label = english ? inputs.labelEn.value.trim() || inputs.label.value.trim() || DEFAULT_LABEL.en : inputs.label.value.trim() || DEFAULT_LABEL.ko;
-  $("preview-label").textContent = label;
-  $("preview-title").textContent = pick(inputs.titleEn.value, inputs.title.value).trim() || "(제목)";
-  $("preview-untranslated").hidden = !(english && bodyEn.trim() === "" && inputs.body.value.trim() !== "");
-  $("preview-note").textContent = english ? "미리보기 · 영어 페이지 (아카이브 모양)" : "미리보기 (아카이브 모양, 공개 사이트에서는 접힌 채 시작)";
-  preview.innerHTML = renderMarkdown(body, { locale: english ? "en" : "ko" });
-}
-
-// ── 꼬리표 ────────────────────────────────────────────
-
-/** 이미 쓴 꼬리표 (많이 쓴 순) @param {"label" | "labelEn"} key */
-function usedLabels(key) {
+/** 꼬리표 버튼 (전체 · 많이 쓴 4개 · 기타) + 개수 @param {ListState} state */
+function renderFilters(state) {
   const counts = new Map();
-  for (const activity of activities) {
-    const value = activity[key];
-    if (value) counts.set(value, (counts.get(value) ?? 0) + 1);
-  }
-  return [...counts.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], "ko")).map(([value]) => value);
-}
-
-function renderLabelOptions() {
-  for (const [id, key] of /** @type {const} */ ([["label-options", "label"], ["label-en-options", "labelEn"]])) {
-    $(id).replaceChildren(...usedLabels(key).map((value) => el("option", { value })));
-  }
-}
-
-/** 자주 쓴 꼬리표 칩 (지금 언어). 지금 칸 값과 같은 칩은 눌린 모양 */
-function renderChips() {
-  const labels = usedLabels(lang === "ko" ? "label" : "labelEn").slice(0, CHIP_COUNT);
-  const value = labelInput().value.trim();
-  const box = $("label-chips");
-  box.hidden = labels.length === 0;
-  box.replaceChildren(
-    ...labels.map((label) =>
-      el(
-        "button",
-        {
-          type: "button",
-          class: "act-chip",
-          "aria-pressed": String(label === value),
-          onClick: () => {
-            const target = labelInput();
-            target.value = label;
-            target.dispatchEvent(new Event("input"));
-          },
-        },
-        label,
-      ),
-    ),
+  for (const activity of activities) counts.set(labelOf(activity), (counts.get(labelOf(activity)) ?? 0) + 1);
+  const sorted = [...counts.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], "ko"));
+  topLabels = sorted.slice(0, LABEL_BUTTONS).map(([name]) => name);
+  const others = sorted.slice(LABEL_BUTTONS).reduce((sum, [, count]) => sum + count, 0);
+  const button = (/** @type {string} */ value, /** @type {string} */ name, /** @type {number} */ count) =>
+    el("button", { type: "button", "aria-pressed": String(state.label === value), onClick: () => update({ label: value }) }, name, " ", el("span", { class: "seg-count" }, String(count)));
+  $("label-filter").replaceChildren(
+    button("", "전체", activities.length),
+    ...topLabels.map((name) => button(name, name, counts.get(name) ?? 0)),
+    others > 0 ? button(OTHERS, "기타", others) : "",
   );
-}
-
-// ── 목록 (설계 21-4) ──────────────────────────────────
-
-/** 찾기 칸에 맞는지 (제목·꼬리표·내용, 영어 칸 포함, 대소문자 무시) @param {Activity} activity @param {string} query */
-function matches(activity, query) {
-  if (!query) return true;
-  const haystack = [activity.title, activity.label, activity.body, activity.titleEn, activity.labelEn, activity.bodyEn]
-    .filter(Boolean)
-    .join("\n")
-    .toLowerCase();
-  return query
-    .toLowerCase()
-    .split(/\s+/)
-    .every((word) => haystack.includes(word));
-}
-
-function renderList() {
-  renderLabelOptions();
-  const query = searchInput.value.trim();
-  const shown = activities.filter((activity) => matches(activity, query));
-  /** @type {Map<string, Activity[]>} 연도 → 활동 (목록이 이미 최신 순) */
-  const years = new Map();
-  for (const activity of shown) {
-    const year = activity.date.slice(0, 4);
-    years.set(year, [...(years.get(year) ?? []), activity]);
+  for (const en of document.querySelectorAll("[data-en]")) {
+    en.setAttribute("aria-pressed", String(/** @type {HTMLElement} */ (en).dataset.en === state.en));
   }
-  const list = $("activity-list");
-  list.replaceChildren(
-    ...[...years.entries()].map(([year, items]) =>
-      el(
-        "section",
-        { class: "act-year" },
-        el("h2", { class: "act-year-head" }, year, el("span", { class: "muted" }, ` · ${items.length}`)),
-        el("ul", { class: "act-items" }, ...items.map((activity) => el("li", {}, listItem(activity)))),
-      ),
-    ),
-  );
-  $("activity-empty").hidden = activities.length > 0;
-  $("activity-no-match").hidden = activities.length === 0 || shown.length > 0;
+  const english = activities.filter(hasEnglish).length;
+  for (const slot of document.querySelectorAll("[data-count]")) {
+    slot.textContent = String(/** @type {HTMLElement} */ (slot).dataset.count === "en-yes" ? english : activities.length - english);
+  }
+  if (document.activeElement !== search) search.value = state.q;
 }
 
-/** @param {Activity} activity */
-function listItem(activity) {
-  const english = Boolean(activity.labelEn || activity.titleEn || activity.bodyEn);
-  return el(
-    "button",
-    {
-      type: "button",
-      class: "act-item",
-      "aria-current": activity.id === current?.id ? "true" : "false",
-      onClick: () => void open(activity),
-    },
+/** @param {string} id */
+function $(id) {
+  return /** @type {HTMLElement} */ (document.getElementById(id));
+}
+
+/** 목록 한 줄 @param {Activity} activity @param {boolean} selected */
+function activityRow(activity, selected) {
+  const english = hasEnglish(activity);
+  const length = charCount(activity.body);
+  const link = el(
+    "a",
+    { class: "admin-row act-row", href: `/activities/edit/${activity.id}`, "data-id": String(activity.id), "aria-current": selected ? "true" : "false" },
     el(
       "span",
-      { class: "act-item-title" },
-      activity.label ? el("span", { class: "activity-badge" }, activity.label) : null,
-      activity.label ? " " : null,
-      activity.title,
+      { class: "row-main" },
+      el("span", { class: "row-title" }, el("span", { class: "activity-badge" }, labelOf(activity)), " ", activity.title),
+      el("span", { class: "row-sub" }, el("time", { datetime: activity.date }, activity.date.replaceAll("-", ".")), activity.body ? el("span", { class: "row-snippet" }, firstLine(activity.body)) : ""),
     ),
-    el("span", { class: "act-item-meta muted" }, activity.date.slice(5), english ? el("span", { class: "act-item-en" }, "EN") : null),
+    el("span", { class: `row-english ${english ? "en-done" : "en-none"}` }, english ? "EN 있음" : "EN 없음"),
+    el("span", { class: "row-views" }, length > 0 ? length.toLocaleString("ko-KR") : "—", el("small", {}, "자")),
+  );
+  return el("li", {}, link);
+}
+
+/** 오른쪽 상세 @param {Activity | null} activity */
+function renderDetail(activity) {
+  if (!activity || !WIDE.matches) {
+    detail.hidden = true;
+    return;
+  }
+  const english = hasEnglish(activity);
+  const length = charCount(activity.body);
+  const body = el("article", { class: "preview act-detail-body" });
+  if (activity.body) {
+    loadHighlighterFor(activity.body, () => renderDetail(activity));
+    loadMathFor(activity.body, () => renderDetail(activity));
+    loadEmbedsFor(activity.body, () => renderDetail(activity));
+    // 우리 렌더러가 만든 HTML만 넣음 (편집 미리보기와 같음)
+    body.innerHTML = renderMarkdown(activity.body);
+  }
+  detail.replaceChildren(
+    el(
+      "div",
+      { class: "detail-head" },
+      el("p", { class: "detail-pills" }, el("span", { class: "activity-badge" }, labelOf(activity)), activity.labelEn ? el("span", { class: "pill draft", lang: "en" }, activity.labelEn) : ""),
+      el("h2", { class: "detail-title" }, activity.title),
+      activity.titleEn ? el("p", { class: "detail-summary", lang: "en" }, activity.titleEn) : "",
+    ),
+    el(
+      "div",
+      { class: "detail-stats" },
+      el("div", {}, el("strong", {}, activity.date.slice(5).replace("-", ".")), el("span", {}, activity.date.slice(0, 4))),
+      el("div", {}, el("strong", {}, length > 0 ? length.toLocaleString("ko-KR") : "—"), el("span", {}, "내용 글자")),
+      el("div", {}, el("strong", { class: english ? "en-done" : "en-none" }, english ? "있음" : "없음"), el("span", {}, "영어")),
+    ),
+    activity.body ? el("div", { class: "act-detail-preview" }, body) : el("p", { class: "muted act-detail-empty" }, "내용 없음 — 아카이브에 제목만 보여요"),
+    el(
+      "div",
+      { class: "detail-actions" },
+      el("a", { class: "button primary", href: `/activities/edit/${activity.id}` }, "편집"),
+      el("a", { class: "button", href: `/activities/new?from=${activity.id}` }, "복제"),
+      el("a", { class: "button act-detail-site", href: `${SITE_ORIGIN}/archive#activity-${activity.id}`, target: "_blank", rel: "noopener" }, "아카이브에서 보기 ↗"),
+    ),
+  );
+  bindCodeCopy(body);
+  detail.hidden = false;
+}
+
+/** 카드 안 맨 아래 이전 · n / m · 다음 @param {number} current @param {number} totalPages */
+function renderPager(current, totalPages) {
+  if (totalPages <= 1) {
+    pager.replaceChildren();
+    return;
+  }
+  const go = (/** @type {number} */ page) => () => {
+    writeState({ ...readState(), page, id: null });
+    render();
+    window.scrollTo(0, 0);
+  };
+  pager.replaceChildren(
+    el("button", { type: "button", class: "pager-link", disabled: current <= 1, onClick: go(current - 1) }, "‹ 이전"),
+    el("span", { class: "muted" }, `${current} / ${totalPages}`),
+    el("button", { type: "button", class: "pager-link", disabled: current >= totalPages, onClick: go(current + 1) }, "다음 ›"),
   );
 }
 
-// ── 열기 · 저장 · 지우기 · 복제 ───────────────────────
-
-/** 지금 칸을 버려도 되는지 (고친 게 있으면 확인) */
-async function canLeave() {
-  if (!isDirty()) return true;
-  return confirmDialog({ title: "저장하지 않은 내용이 있어요", message: "저장하지 않고 넘어가면 고친 내용이 사라져요.", confirmLabel: "버리고 넘어가기" });
-}
-
-/** 다른 활동(또는 새 활동)로 @param {Activity | null} activity */
-async function open(activity) {
-  if (activity !== null && activity.id === current?.id) return;
-  if (!(await canLeave())) return;
-  fill(activity);
-  setLang("ko");
-  inputs.title.focus();
-}
-
-/** 복제 (설계 21-7): 지금 칸 내용 그대로(안 저장한 것도) 새 활동, 날짜는 오늘, 저장 전. 고친 것이 복제본으로 넘어가서 확인 없음 */
-function duplicate() {
-  if (!current || busy) return;
-  const draft = Object.fromEntries(FIELDS.filter((field) => field !== "date").map((field) => [field, inputs[field].value]));
-  fill(null, draft);
-  inputs.title.focus();
-  notify("복제했어요. 저장하면 새 활동이 생겨요", "info");
-}
-
-function clearErrors() {
-  for (const target of document.querySelectorAll("[data-error-for]")) target.textContent = "";
-}
-
-/** @param {unknown} error @param {string} fallback */
-function showError(error, fallback) {
-  if (!(error instanceof ApiError)) {
-    notify(fallback);
-    return;
+/** 줄 고르기 (넓은 화면) @param {number} id @param {{ focus?: boolean }} [options] */
+function select(id, options = {}) {
+  const activity = items.find((item) => item.id === id);
+  if (!activity) return;
+  writeState({ ...readState(), id }, { replace: true });
+  for (const row of list.querySelectorAll(".admin-row")) {
+    const mine = /** @type {HTMLElement} */ (row).dataset.id === String(id);
+    row.setAttribute("aria-current", String(mine));
+    if (mine && options.focus) /** @type {HTMLElement} */ (row).focus();
   }
-  for (const issue of error.issues) {
-    const target = document.querySelector(`[data-error-for="${issue.field}"]`);
-    if (target) target.textContent = issue.message;
-  }
-  // 오류가 다른 언어 칸에만 있으면 그 언어로
-  const fields = error.issues.map((issue) => issue.field);
-  const enError = fields.some((field) => /** @type {readonly string[]} */ (EN_FIELDS).includes(field));
-  const koError = fields.some((field) => field === "label" || field === "title" || field === "body");
-  if (lang === "ko" && enError && !koError) setLang("en");
-  if (lang === "en" && koError && !enError) setLang("ko");
-  notify(error.issues.length > 0 ? "입력을 확인해 주세요" : error.message);
-}
-
-async function save() {
-  if (busy || saveButton.disabled) return;
-  busy = true;
-  refresh();
-  clearErrors();
-  try {
-    const result = current ? await activitiesApi.update(current.id, currentInput()) : await activitiesApi.create(currentInput());
-    activities = await activitiesApi.list();
-    fill(result);
-    notify("저장했어요. 배포하면 공개 사이트에 반영돼요", "info");
-  } catch (error) {
-    showError(error, "저장하지 못했어요");
-  } finally {
-    busy = false;
-    refresh();
-  }
-}
-
-async function remove() {
-  if (!current || busy) return;
-  const ok = await confirmDialog({
-    title: "활동을 지울까요?",
-    message: `"${current.title}" — 휴지통 없이 바로 지워져요. 공개 사이트는 배포하면 빠져요.`,
-    confirmLabel: "지우기",
-  });
-  if (!ok) return;
-  busy = true;
-  refresh();
-  try {
-    await activitiesApi.remove(current.id);
-    activities = await activitiesApi.list();
-    fill(null);
-    setLang("ko");
-    notify("지웠어요", "info");
-  } catch (error) {
-    showError(error, "지우지 못했어요");
-  } finally {
-    busy = false;
-    refresh();
-  }
-}
-
-async function load() {
-  try {
-    activities = await activitiesApi.list();
-  } catch (error) {
-    $("loading").textContent = "활동을 불러오지 못했어요.";
-    showError(error, "활동을 불러오지 못했어요");
-    return;
-  }
-  $("loading").hidden = true;
-  $("activities").hidden = false;
-  fill(null);
-  setLang("ko");
+  renderDetail(activity);
 }
 
 // ── 이벤트 ──────────────────────────────────────────
 
-for (const field of FIELDS) inputs[field].addEventListener("input", refresh);
-form.addEventListener("submit", (event) => {
-  event.preventDefault();
-  void save();
+for (const button of document.querySelectorAll("[data-en]")) {
+  button.addEventListener("click", () => {
+    const value = /** @type {HTMLElement} */ (button).dataset.en;
+    update({ en: value === "yes" || value === "no" ? value : "" });
+  });
+}
+
+// 찾기: 멈추고 0.3초 뒤에 (한글 조합 중에는 기다림)
+let searchTimer = 0;
+search.addEventListener("input", (event) => {
+  if (/** @type {InputEvent} */ (event).isComposing) return;
+  clearTimeout(searchTimer);
+  searchTimer = window.setTimeout(() => update({ q: search.value }), 300);
 });
-deleteButton.addEventListener("click", () => void remove());
-duplicateButton.addEventListener("click", duplicate);
-$("new-activity").addEventListener("click", () => void open(null));
-searchInput.addEventListener("input", renderList);
-for (const button of document.querySelectorAll(".act-lang-button")) {
-  button.addEventListener("click", () => setLang(/** @type {Lang} */ (/** @type {HTMLElement} */ (button).dataset.lang), true));
-}
+search.addEventListener("compositionend", () => {
+  clearTimeout(searchTimer);
+  searchTimer = window.setTimeout(() => update({ q: search.value }), 300);
+});
 
-// 내용 칸 두 개(한국어·영어) 모두 글 편집과 같은 도구. [이미지] 버튼은 지금 보이는 칸에 넣음
-const imageButton = /** @type {HTMLButtonElement} */ ($("image-button"));
-/** @type {Record<Lang, HTMLButtonElement>} 칸마다 숨은 버튼 (bindImageUpload가 눌리면 파일 고르기를 엶) */
-const pickers = { ko: el("button", { type: "button" }), en: el("button", { type: "button" }) };
-const enFile = /** @type {HTMLInputElement} */ (el("input", { type: "file", accept: "image/png,image/jpeg,image/webp,image/gif", multiple: true, hidden: true }));
-form.append(enFile);
-for (const [key, fileInput] of /** @type {const} */ ([["ko", $("image-file")], ["en", enFile]])) {
-  const textarea = /** @type {HTMLTextAreaElement} */ (key === "ko" ? inputs.body : inputs.bodyEn);
-  bindIndent(textarea);
-  bindShortcuts(textarea);
-  bindImageUpload({ textarea, button: pickers[key], fileInput: /** @type {HTMLInputElement} */ (fileInput) });
-  textarea.addEventListener("input", () => grow(textarea));
-}
-imageButton.addEventListener("click", () => pickers[lang].click());
-bindCalloutHelp("ko");
-bindCodeCopy(preview);
+// 줄: 넓은 화면에서 마우스로 누르면 고르기 (키보드 Enter = 링크대로 편집), 두 번 누르면 편집
+list.addEventListener("click", (event) => {
+  const row = /** @type {HTMLElement | null} */ (/** @type {Element} */ (event.target).closest(".admin-row"));
+  if (!row || !WIDE.matches || event.detail === 0 || event.ctrlKey || event.metaKey || event.shiftKey) return;
+  event.preventDefault();
+  if (event.detail >= 2) location.href = /** @type {HTMLAnchorElement} */ (row).href;
+  else select(Number(row.dataset.id));
+});
 
-// Ctrl+S = 저장
-window.addEventListener("keydown", (event) => {
-  if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "s") {
-    event.preventDefault();
-    void save();
+// ↑↓: 줄 옮기기 (넓은 화면, 글자 칸 밖에서)
+document.addEventListener("keydown", (event) => {
+  if (!WIDE.matches || (event.key !== "ArrowDown" && event.key !== "ArrowUp")) return;
+  const target = event.target;
+  if (target instanceof Element && target.closest("input, textarea, select, dialog")) return;
+  const current = items.findIndex((activity) => activity.id === readState().id);
+  const next = items[Math.min(items.length - 1, Math.max(0, current + (event.key === "ArrowDown" ? 1 : -1)))];
+  if (!next) return;
+  event.preventDefault();
+  select(next.id, { focus: true });
+});
+
+WIDE.addEventListener("change", () => renderDetail(items.find((activity) => activity.id === readState().id) ?? null));
+window.addEventListener("popstate", render);
+
+async function load() {
+  summary.textContent = "불러오는 중…";
+  try {
+    activities = await activitiesApi.list();
+  } catch (error) {
+    summary.textContent = "";
+    notify(error instanceof ApiError ? error.message : "활동을 불러오지 못했어요");
+    return;
   }
-});
+  clearNotice();
+  render();
+}
 
-window.addEventListener("beforeunload", (event) => {
-  if (!isDirty()) return;
-  event.preventDefault();
-  event.returnValue = "";
-});
-
-clearNotice();
-void load();
+// 첫 목록을 그린 뒤에 남겨 둔 알림을 보여준다
+void load().then(showFlash);

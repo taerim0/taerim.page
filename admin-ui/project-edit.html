@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>프로젝트 본문 · taerim.page 관리자</title>
+  <title>프로젝트 편집 · taerim.page 관리자</title>
   <link rel="stylesheet" href="/assets/admin.css">
   <script src="/assets/theme.js"></script>
   <link rel="stylesheet" href="/assets/katex/katex.min.css">
@@ -11,7 +11,7 @@
   <script type="module" src="/assets/deploy.js"></script>
 </head>
 <body class="editor-body">
-  <!-- 프로젝트 본문 편집 (설계 18-7): 글 편집 화면(E-8)과 같은 틀. 이름·정보 칸은 프로젝트 화면에서 -->
+  <!-- 프로젝트 편집 (설계 18-7, 23): 글 편집 화면(E-8)과 같은 틀. 이름·본문은 여기, 소개·기간·상태·공개·링크·이미지·태그는 [프로젝트 정보] 창 -->
   <header class="topbar">
     <div class="topbar-inner">
       <a class="brand" href="/">taerim.page <span class="brand-sub">admin</span></a>
@@ -38,6 +38,8 @@
     <div id="editor" hidden>
       <div class="editor-status">
         <span class="pill">프로젝트</span>
+        <span id="status-pill" class="pill"></span>
+        <span id="hidden-pill" class="pill editing" hidden>숨김</span>
         <span id="dirty-mark" class="dirty" hidden>저장 안 됨</span>
         <span id="saved-at" class="muted"></span>
         <button id="callout-help-button" class="help-button" type="button" aria-haspopup="dialog" aria-label="콜아웃 도움말" title="콜아웃 도움말">?</button>
@@ -46,36 +48,136 @@
       <div class="editor-grid with-card">
         <section class="write" aria-label="쓰기">
           <div class="write-card">
-            <!-- 이름은 여기서 못 고침 (프로젝트 화면에서) -->
-            <input id="title" class="title-input" type="text" aria-label="프로젝트 이름" readonly>
+            <input id="title" class="title-input" type="text" placeholder="프로젝트 이름" aria-label="프로젝트 이름" autocomplete="off">
             <div class="body-tools">
               <button id="image-button" class="button" type="button" title="붙여넣기·끌어놓기도 돼요">이미지</button>
               <input id="image-file" type="file" accept="image/png,image/jpeg,image/webp,image/gif" multiple hidden>
               <button id="preview-toggle" class="preview-toggle" type="button" aria-controls="preview-pane" aria-pressed="true" aria-label="미리보기 접기" title="미리보기 접기"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"></path><circle cx="12" cy="12" r="3"></circle></svg></button>
             </div>
-            <textarea id="body" class="body-input" placeholder="본문 (Markdown) — 상세 페이지 /projects/번호 에 보여요" aria-label="본문 (Markdown)" spellcheck="false"></textarea>
+            <textarea id="body" class="body-input" placeholder="본문 (Markdown, 비워도 됨) — 쓰면 상세 페이지 /projects/번호 가 생기고 카드를 누르면 거기로" aria-label="본문 (Markdown)" spellcheck="false"></textarea>
           </div>
           <div class="write-foot">
+            <p class="field-error" data-error-for="title"></p>
             <p class="field-error" data-error-for="body"></p>
-            <span class="write-counts"><span class="count" data-count-for="body"></span></span>
+            <p id="meta-errors" class="field-error"></p>
+            <span class="write-counts"><span class="count" data-count-for="title"></span><span class="count" data-count-for="body"></span></span>
           </div>
         </section>
 
         <section id="preview-pane" class="preview-pane" aria-label="미리보기">
-          <p class="preview-label muted">미리보기</p>
-          <h1 id="preview-title" class="preview-title"></h1>
-          <article id="preview" class="preview"></article>
+          <div class="pj-preview-head">
+            <p class="preview-label muted">미리보기</p>
+            <div class="act-lang" role="group" aria-label="미리보기 종류">
+              <button type="button" class="act-lang-button" data-view="detail" aria-pressed="true">상세</button>
+              <button type="button" class="act-lang-button" data-view="card" aria-pressed="false">카드</button>
+            </div>
+          </div>
+          <div id="view-detail">
+            <h1 id="preview-title" class="preview-title"></h1>
+            <p id="detail-empty" class="muted" hidden>본문이 비어 있으면 상세 페이지가 없어요. 카드를 누르면 사이트·GitHub로 가요.</p>
+            <article id="preview" class="preview"></article>
+          </div>
+          <div id="view-card" class="pj-preview-card" hidden>
+            <div id="card-slot"></div>
+            <p id="card-target" class="muted pj-card-target"></p>
+          </div>
         </section>
       </div>
 
       <div class="actions">
         <div class="actions-left">
-          <a class="button" href="/projects">← 프로젝트</a>
+          <a class="button" href="/projects">← 목록</a>
+          <button id="delete" class="button danger" type="button" hidden>휴지통으로</button>
         </div>
         <div class="actions-right">
+          <button id="meta-button" class="button meta-button" type="button" aria-haspopup="dialog">프로젝트 정보</button>
           <button id="save" class="button primary" type="button" title="Ctrl+S">저장</button>
         </div>
       </div>
+
+      <!-- 프로젝트 정보 창 (글 정보 창과 같은 모양): 열 때 값을 기억 → [취소]·Esc·×면 되돌림, [적용]은 닫기. 저장은 아래 [저장] -->
+      <dialog id="meta-dialog" class="meta-dialog" aria-labelledby="meta-title">
+        <form method="dialog" class="meta-form">
+          <div class="meta-head">
+            <h2 id="meta-title">프로젝트 정보</h2>
+            <button id="meta-close" class="meta-x" type="button" aria-label="닫기 (고친 것 버림)">×</button>
+          </div>
+          <div class="meta-body">
+            <section class="meta-section" aria-labelledby="meta-summary-title">
+              <h3 id="meta-summary-title">한 줄 소개 <span class="muted meta-note">카드 이름 아래, 비워도 됨</span></h3>
+              <input id="summary" class="meta-input" type="text" autocomplete="off" aria-labelledby="meta-summary-title">
+              <div class="field-foot">
+                <p class="field-error" data-error-for="summary"></p>
+                <span class="count" data-count-for="summary"></span>
+              </div>
+            </section>
+
+            <section class="meta-section" aria-labelledby="meta-period-title">
+              <h3 id="meta-period-title">기간 · 상태</h3>
+              <div class="pj-period-row">
+                <label class="pj-field">시작한 달<input id="startedOn" class="meta-input" type="month" required></label>
+                <label class="pj-field">끝난 달 <span class="muted">(비우면 "~")</span><input id="endedOn" class="meta-input" type="month"></label>
+              </div>
+              <input id="status" type="hidden" value="active">
+              <div class="act-lang pj-status" role="group" aria-label="상태">
+                <button type="button" class="act-lang-button" data-status="active" aria-pressed="true">진행 중</button>
+                <button type="button" class="act-lang-button" data-status="done" aria-pressed="false">끝남</button>
+                <button type="button" class="act-lang-button" data-status="paused" aria-pressed="false">쉬는 중</button>
+              </div>
+              <p class="field-error" data-error-for="startedOn"></p>
+              <p class="field-error" data-error-for="endedOn"></p>
+              <p class="field-error" data-error-for="status"></p>
+            </section>
+
+            <section class="meta-section" aria-labelledby="meta-visible-title">
+              <h3 id="meta-visible-title">공개</h3>
+              <label class="pj-switch pj-switch-inline" title="숨기면 공개 사이트에 안 보여요">
+                <input id="visible" type="checkbox" role="switch" checked>
+                <span class="pj-switch-track" aria-hidden="true"></span>
+                <span id="visible-label">공개</span>
+              </label>
+            </section>
+
+            <section class="meta-section" aria-labelledby="meta-links-title">
+              <h3 id="meta-links-title">링크 <span class="muted meta-note">비워도 됨</span></h3>
+              <input id="repoUrl" class="meta-input" type="url" autocomplete="off" placeholder="GitHub https://github.com/…" aria-label="GitHub 주소">
+              <p class="field-error" data-error-for="repoUrl"></p>
+              <input id="siteUrl" class="meta-input pj-gap" type="url" autocomplete="off" placeholder="사이트 https://…" aria-label="사이트 주소">
+              <p class="field-error" data-error-for="siteUrl"></p>
+            </section>
+
+            <section class="meta-section" aria-labelledby="meta-thumb-title">
+              <h3 id="meta-thumb-title">대표 이미지 <span class="muted meta-note">카드에 3:1로 잘려 보여요. 비우면 기본 그림</span></h3>
+              <div id="thumb-drop" class="pj-drop" role="button" tabindex="0" aria-label="대표 이미지 고르기 (붙여넣기·끌어놓기도 돼요)">
+                <img id="thumb-img" alt="" hidden>
+                <span id="thumb-empty" class="pj-drop-empty">눌러서 고르기 · 붙여넣기 · 끌어놓기</span>
+                <span id="thumb-tools" class="pj-drop-tools" hidden>
+                  <button id="thumb-change" class="button" type="button">바꾸기</button>
+                  <button id="thumb-clear" class="button" type="button">빼기</button>
+                </span>
+              </div>
+              <input id="thumb-file" type="file" accept="image/png,image/jpeg,image/webp,image/gif" hidden>
+              <input id="thumbnail" class="meta-input pj-gap" type="text" autocomplete="off" placeholder="또는 주소: /images/… · https://…" aria-label="대표 이미지 주소">
+              <p class="field-error" data-error-for="thumbnail"></p>
+            </section>
+
+            <section class="meta-section" aria-labelledby="meta-tags-title">
+              <h3 id="meta-tags-title">태그 <span class="muted meta-note" data-count-for="tags"></span></h3>
+              <div id="tag-box" class="pj-tag-box">
+                <span id="tag-chips" class="pj-tag-chips"></span>
+                <input id="tag-input" type="text" autocomplete="off" list="tag-options" placeholder="태그 · Enter" aria-label="태그 더하기 (Enter·쉼표, 빈 칸에서 Backspace는 마지막 태그 빼기)">
+              </div>
+              <datalist id="tag-options"></datalist>
+              <div id="tag-suggest" class="act-chips pj-suggest" aria-label="많이 쓴 태그"></div>
+              <p class="field-error" data-error-for="tags"></p>
+            </section>
+          </div>
+          <div class="meta-actions">
+            <button id="meta-cancel" class="button" type="button">취소</button>
+            <button id="meta-apply" class="button primary" type="button">적용</button>
+          </div>
+        </form>
+      </dialog>
 
       <dialog id="callout-help" class="meta-dialog help-dialog" aria-labelledby="callout-help-title">
         <div class="meta-form">

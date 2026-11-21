@@ -31,17 +31,18 @@
     </div>
   </header>
 
-  <main>
+  <main class="activities-main">
     <p id="loading" class="muted">불러오는 중…</p>
-    <div id="projects" class="activities-page" hidden>
-      <!-- 왼쪽: 목록 (보이는 순서, ▲▼로 바꾸기) + 휴지통 -->
+    <!-- 설계 22: 넓은 화면은 목록 | 쓰기 | 카드 미리보기 세 칸 (활동 화면과 같은 틀) -->
+    <div id="projects" class="activities-page act-page" hidden>
+      <!-- 왼쪽: 목록 (보이는 순서, 끌어서 놓기·▲▼로 바꾸기) + 휴지통 -->
       <aside class="activity-side">
         <div class="activity-side-head">
           <h1 class="settings-heading">프로젝트</h1>
           <button id="new-project" class="button primary" type="button">+ 새 프로젝트</button>
         </div>
-        <p class="muted activity-help">공개 사이트 /projects에 이 순서대로 카드로 보여요. 새 프로젝트는 맨 앞.</p>
-        <ul id="project-list" class="activity-list project-list"></ul>
+        <p class="muted activity-help">공개 사이트 /projects에 이 순서대로 카드로 보여요. 새 프로젝트는 맨 앞. 끌어서 순서를 바꿔요.</p>
+        <ul id="project-list" class="pj-list"></ul>
         <p id="project-empty" class="muted" hidden>아직 프로젝트가 없어요.</p>
 
         <details id="project-trash" class="project-trash" hidden>
@@ -50,12 +51,15 @@
         </details>
       </aside>
 
-      <!-- 오른쪽: 쓰기 -->
-      <form id="project-form" class="activity-form" novalidate>
-        <p id="editing-label" class="muted">새 프로젝트</p>
+      <!-- 가운데: 쓰기 (묶음) -->
+      <form id="project-form" class="activity-form act-form pj-form" novalidate>
+        <div class="act-form-head">
+          <p id="editing-label" class="muted">새 프로젝트</p>
+        </div>
 
-        <div class="activity-row">
-          <div class="field activity-title">
+        <h2 class="pj-group">기본</h2>
+        <div class="pj-title-row">
+          <div class="field pj-title">
             <label for="title">이름</label>
             <input id="title" name="title" type="text" autocomplete="off" required>
             <div class="field-foot">
@@ -63,9 +67,12 @@
               <span class="count" data-count-for="title"></span>
             </div>
           </div>
-          <label class="project-visible"><input id="visible" type="checkbox" checked> 공개</label>
+          <label class="pj-switch" title="숨기면 공개 사이트에 안 보여요">
+            <input id="visible" type="checkbox" role="switch" checked>
+            <span class="pj-switch-track" aria-hidden="true"></span>
+            <span id="visible-label">공개</span>
+          </label>
         </div>
-
         <div class="field">
           <label for="summary">한 줄 소개 (비워도 됨)</label>
           <input id="summary" name="summary" type="text" autocomplete="off">
@@ -75,6 +82,7 @@
           </div>
         </div>
 
+        <h2 class="pj-group">기간 · 상태</h2>
         <div class="activity-row">
           <div class="field">
             <label for="startedOn">시작한 달</label>
@@ -87,16 +95,18 @@
             <p class="field-error" data-error-for="endedOn"></p>
           </div>
           <div class="field">
-            <label for="status">상태</label>
-            <select id="status" name="status">
-              <option value="active">진행 중</option>
-              <option value="done">끝남</option>
-              <option value="paused">쉬는 중</option>
-            </select>
+            <span class="pj-label" id="status-label">상태</span>
+            <input id="status" name="status" type="hidden" value="active">
+            <div class="act-lang pj-status" role="group" aria-labelledby="status-label">
+              <button type="button" class="act-lang-button" data-status="active" aria-pressed="true">진행 중</button>
+              <button type="button" class="act-lang-button" data-status="done" aria-pressed="false">끝남</button>
+              <button type="button" class="act-lang-button" data-status="paused" aria-pressed="false">쉬는 중</button>
+            </div>
             <p class="field-error" data-error-for="status"></p>
           </div>
         </div>
 
+        <h2 class="pj-group">링크</h2>
         <div class="activity-row">
           <div class="field activity-title">
             <label for="repoUrl">GitHub 주소 (비워도 됨)</label>
@@ -104,48 +114,73 @@
             <p class="field-error" data-error-for="repoUrl"></p>
           </div>
           <div class="field activity-title">
-            <label for="siteUrl">사이트 주소 (비워도 됨, 있으면 이름 링크)</label>
+            <label for="siteUrl">사이트 주소 (비워도 됨)</label>
             <input id="siteUrl" name="siteUrl" type="url" autocomplete="off" placeholder="https://…">
             <p class="field-error" data-error-for="siteUrl"></p>
           </div>
         </div>
 
+        <h2 class="pj-group">대표 이미지 <span class="muted pj-group-note">카드에 가로:세로 3:1로 잘려 보여요. 비우면 기본 그림</span></h2>
         <div class="field">
-          <div class="activity-body-head">
-            <label for="thumbnail">대표 이미지 (비우면 기본 그림, 카드에 가로:세로 3:1로 잘려 보여요)</label>
-            <button id="thumb-button" class="button" type="button">이미지 올리기</button>
-            <input id="thumb-file" type="file" accept="image/png,image/jpeg,image/webp,image/gif" hidden>
+          <div id="thumb-drop" class="pj-drop" role="button" tabindex="0" aria-label="대표 이미지 고르기 (붙여넣기·끌어놓기도 돼요)">
+            <img id="thumb-img" alt="" hidden>
+            <span id="thumb-empty" class="pj-drop-empty">눌러서 고르기 · 붙여넣기 · 끌어놓기</span>
+            <span id="thumb-tools" class="pj-drop-tools" hidden>
+              <button id="thumb-change" class="button" type="button">바꾸기</button>
+              <button id="thumb-clear" class="button" type="button">빼기</button>
+            </span>
           </div>
-          <input id="thumbnail" name="thumbnail" type="text" autocomplete="off" placeholder="/images/… 또는 https://…">
-          <div class="project-thumb" id="thumb-preview" hidden><img id="thumb-img" alt=""></div>
+          <input id="thumb-file" type="file" accept="image/png,image/jpeg,image/webp,image/gif" hidden>
+          <input id="thumbnail" name="thumbnail" class="pj-thumb-url" type="text" autocomplete="off" placeholder="또는 주소: /images/… · https://…" aria-label="대표 이미지 주소">
           <p class="field-error" data-error-for="thumbnail"></p>
         </div>
 
+        <h2 class="pj-group">태그 <span class="muted pj-group-note" data-count-for="tags"></span></h2>
         <div class="field">
-          <label for="tag-input">태그 (글·노트와 같은 태그. Enter로 더하기, 칩을 누르면 빼기)</label>
-          <div id="tag-chips" class="tag-chips"></div>
-          <input id="tag-input" type="text" autocomplete="off" list="tag-options" placeholder="태그 이름 · Enter">
-          <datalist id="tag-options"></datalist>
-          <div class="field-foot">
-            <p class="field-error" data-error-for="tags"></p>
-            <span class="count" data-count-for="tags"></span>
+          <div id="tag-box" class="pj-tag-box">
+            <span id="tag-chips" class="pj-tag-chips"></span>
+            <input id="tag-input" type="text" autocomplete="off" list="tag-options" placeholder="태그 · Enter" aria-label="태그 더하기 (Enter·쉼표, 빈 칸에서 Backspace는 마지막 태그 빼기)">
           </div>
+          <datalist id="tag-options"></datalist>
+          <div id="tag-suggest" class="act-chips pj-suggest" aria-label="많이 쓴 태그"></div>
+          <p class="field-error" data-error-for="tags"></p>
         </div>
 
-        <!-- 본문은 따로 편집 화면에서 (설계 18-7): 글 편집과 같은 틀 -->
-        <div class="field project-body-field">
-          <span class="project-body-label">본문</span>
+        <!-- 본문은 따로 편집 화면에서 (설계 18-7) -->
+        <h2 class="pj-group">본문</h2>
+        <div class="project-body-field">
           <span id="body-state" class="muted"></span>
           <a id="body-link" class="button" hidden>본문 편집 →</a>
         </div>
 
-        <div class="actions">
+        <!-- 저장 줄: 쓰기 칸 아래에 붙어 있음 -->
+        <div class="actions act-actions">
           <span id="saved-at" class="muted"></span>
           <span id="dirty-mark" class="dirty" hidden>저장 안 됨</span>
           <button id="delete" class="button danger" type="button" hidden>휴지통으로</button>
-          <button id="save" class="button primary" type="submit">저장</button>
+          <button id="save" class="button primary" type="submit" title="Ctrl+S">저장</button>
         </div>
       </form>
+
+      <!-- 오른쪽: 공개 /projects 카드 미리보기 -->
+      <section class="act-preview pj-preview" aria-label="카드 미리보기">
+        <p class="muted">카드 미리보기 (공개 /projects)</p>
+        <p id="card-hidden" class="pj-hidden-note" hidden>숨김 — 공개 사이트에 안 보여요</p>
+        <article id="card" class="pj-card">
+          <div class="pj-card-image"><img id="card-img" alt=""></div>
+          <div class="pj-card-text">
+            <h3 id="card-title" class="pj-card-title"></h3>
+            <p id="card-summary" class="pj-card-summary"></p>
+            <div class="pj-card-meta">
+              <span id="card-status" class="pj-card-status"></span>
+              <span id="card-period"></span>
+              <span id="card-links" class="pj-card-links"></span>
+            </div>
+            <p id="card-tags" class="pj-card-tags"></p>
+          </div>
+        </article>
+        <p id="card-target" class="muted pj-card-target"></p>
+      </section>
     </div>
   </main>
 </body>

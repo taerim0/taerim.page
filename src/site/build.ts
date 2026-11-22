@@ -111,8 +111,6 @@ export async function buildSite({ site: baseSite, settings, activities = [], pro
   }
   /** 이 글이 있는 언어들 (hreflang) */
   const localesOf = (id: number) => LOCALES.filter((l) => l === SOURCE_LOCALE || byLocale.get(l)?.has(id));
-  /** 통계(설계 15-9)의 태그 수·순위: 글 + 노트 (지금과 같게) */
-  const tags = countTags(published);
   // 프로젝트 (설계 18): 숨김·휴지통 빼고 순서대로, 태그는 글처럼 상위 태그까지
   const shownProjects = projects
     .filter((project) => project.visible && project.deletedAt === null)
@@ -136,7 +134,7 @@ export async function buildSite({ site: baseSite, settings, activities = [], pro
     tags: postTags,
     years: [...new Set(publishedPosts.map((post) => Number(formatDate(post.publishedAt!, SOURCE_LOCALE).slice(0, 4))))].sort((a, b) => b - a),
   };
-  /** 통계 (설계 15-9): 한국어 본문 글자는 한국어 차례에서 모으고, 수치는 언어와 상관없이 한 번만 셈 */
+  /** 통계 (설계 15-9, 24): 한국어 본문 글자는 한국어 차례에서 모으고, 수치는 언어와 상관없이 한 번만 셈 */
   const koreanTexts = new Map<number, string>();
   let stats: SiteStats | null = null;
   const sortedActivities = [...activities].sort(byNewestActivity);
@@ -237,11 +235,16 @@ export async function buildSite({ site: baseSite, settings, activities = [], pro
     // 통계 (설계 15-9): 첫 차례(한국어)에서 본문 글자를 모은 뒤 셈
     if (locale === SOURCE_LOCALE) for (const [id, bodyHtml] of bodyHtmlOf) koreanTexts.set(id, htmlToText(bodyHtml, Number.POSITIVE_INFINITY));
     stats ??= computeStats({
-      posts: published,
+      posts: publishedPosts,
+      notes: publishedNotes,
       activities,
+      projects: shownProjects,
       translatedIds: new Set(translations.filter((t) => published.some((p) => p.id === t.postId)).map((t) => t.postId)),
       bodyTexts: koreanTexts,
-      tags,
+      // 프로젝트 상세 본문 글자 (설계 24): 상세 페이지와 같은 렌더 → HTML 걷어냄
+      projectTexts: new Map(shownProjects.map((project) => [project.id, htmlToText(renderDocument(project.body, { imageSizes }).html, Number.POSITIVE_INFINITY)])),
+      // 태그 수·순위 (설계 24): 모두 보기 태그 페이지와 같은 셈 (글 + 노트 + 프로젝트)
+      tags: allTags,
       today,
       github,
     });

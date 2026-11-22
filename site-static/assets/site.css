@@ -483,17 +483,22 @@ a { color: var(--accent); }
 .grass-legend .grass-day { width: 11px; }
 .grass-scale { margin-left: auto; }
 
-/* 달마다: 글(진한)·활동(연한) 쌓은 막대 */
+/* 달마다: 글(진한)·노트(중간)·활동(연한) 쌓은 막대 + 프로젝트 시작 ◆ (설계 24) */
 .month-bars { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 8px; }
 .month-bar { display: flex; flex-direction: column; align-items: center; gap: 4px; }
 .month-total { height: 1.2em; color: var(--body-text); font-size: .75em; font-variant-numeric: tabular-nums; }
 .month-stack { display: flex; flex-direction: column; justify-content: flex-end; width: min(70%, 28px); height: 140px; border-bottom: 1px solid var(--line); }
 .month-activity { display: block; background: var(--accent-line); border-radius: 4px 4px 0 0; }
+.month-note { display: block; background: color-mix(in srgb, var(--accent) 55%, var(--accent-line)); }
 .month-post { display: block; background: var(--accent); }
+.month-project { height: 1.2em; color: var(--accent); font-size: .7em; line-height: 1.2em; font-variant-numeric: tabular-nums; }
+.month-project span { cursor: default; }
 .month-label { color: var(--muted); font-size: .75em; white-space: nowrap; }
 .key { display: inline-block; width: 10px; height: 10px; margin: 0 4px 0 8px; border-radius: 2px; vertical-align: -1px; }
 .key-post { background: var(--accent); }
+.key-note { background: color-mix(in srgb, var(--accent) 55%, var(--accent-line)); }
 .key-activity { background: var(--accent-line); }
+.key-project { margin: 0 4px 0 8px; color: var(--accent); font-size: .9em; }
 
 /* 코드 블록 언어 */
 .lang-bar { display: flex; height: 14px; overflow: hidden; border-radius: 7px; background: var(--thumb-bg); }

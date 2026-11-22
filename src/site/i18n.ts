@@ -106,11 +106,15 @@ export interface Messages {
   emptyNotes: string;
   statsHeading: string;
   statPosts: string;
+  statNotes: string;
   statActivities: string;
+  statProjects: string;
   statTags: string;
   statTranslated: string;
   statStarted: string;
   statChars: string;
+  /** 쓴 글자 아래 나눔 (설계 24) */
+  statCharsSplit: (posts: string, notes: string, projects: string) => string;
   /** 숫자 뒤 단위 ("개" / "") */
   unitCount: string;
   unitChars: string;
@@ -123,11 +127,15 @@ export interface Messages {
   grassLegendGithub: string;
   grassSummary: (blogDays: number, github: number | null) => string;
   /** 잔디 칸 설명 (마우스를 올리면) */
-  grassTitle: (date: string, posts: number, activities: number, github: number | null) => string;
+  grassTitle: (date: string, posts: number, notes: number, activities: number, github: number | null) => string;
   less: string;
   more: string;
   monthlyHeading: string;
   monthShort: (month: number) => string;
+  /** 달마다 범례 ◆ (설계 24) */
+  projectStart: string;
+  /** ◆에 마우스를 올리면 */
+  projectStartTitle: (names: readonly string[]) => string;
   languagesHeading: string;
   languagesOther: string;
   languagesEmpty: string;
@@ -221,26 +229,31 @@ export const MESSAGES: Record<Locale, Messages> = {
     emptyNotes: "아직 노트가 없어요.",
     statsHeading: "통계",
     statPosts: "글",
+    statNotes: "노트",
     statActivities: "활동",
+    statProjects: "프로젝트",
     statTags: "태그",
-    statTranslated: "번역된 글",
+    statTranslated: "번역",
     statStarted: "블로그 시작",
     statChars: "쓴 글자",
+    statCharsSplit: (posts, notes, projects) => `글 ${posts} · 노트 ${notes} · 프로젝트 ${projects}`,
     unitCount: "개",
     unitChars: "자",
     statsDays: (days) => `${days.toLocaleString("ko-KR")}일째`,
     statsFirst: (date) => `첫 글 ${date}`,
     topTags: "태그 순위",
     grassHeading: "잔디 · 최근 1년",
-    grassLabel: "최근 1년 동안 날마다 쓴 글·활동과 GitHub 기여",
-    grassLegendBlog: "글·활동 쓴 날",
+    grassLabel: "최근 1년 동안 날마다 쓴 글·노트·활동과 GitHub 기여",
+    grassLegendBlog: "글·노트·활동 쓴 날",
     grassLegendGithub: "GitHub 기여",
-    grassSummary: (days, github) => `글·활동 쓴 날 ${days}일${github === null ? "" : ` · GitHub 기여 ${github.toLocaleString("ko-KR")}`}`,
-    grassTitle: (date, posts, activities, github) => `${date} · 글 ${posts} · 활동 ${activities}${github === null ? "" : ` · GitHub ${github}`}`,
+    grassSummary: (days, github) => `글·노트·활동 쓴 날 ${days}일${github === null ? "" : ` · GitHub 기여 ${github.toLocaleString("ko-KR")}`}`,
+    grassTitle: (date, posts, notes, activities, github) => `${date} · 글 ${posts} · 노트 ${notes} · 활동 ${activities}${github === null ? "" : ` · GitHub ${github}`}`,
     less: "적음",
     more: "많음",
     monthlyHeading: "달마다 · 최근 12달",
     monthShort: (month) => `${month}월`,
+    projectStart: "프로젝트 시작",
+    projectStartTitle: (names) => `프로젝트 시작: ${names.join(", ")}`,
     languagesHeading: "코드 블록 언어",
     languagesOther: "그 밖",
     languagesEmpty: "아직 언어가 적힌 코드 블록이 없어요.",
@@ -327,26 +340,31 @@ export const MESSAGES: Record<Locale, Messages> = {
     emptyNotes: "No notes yet.",
     statsHeading: "Stats",
     statPosts: "Posts",
+    statNotes: "Notes",
     statActivities: "Activities",
+    statProjects: "Projects",
     statTags: "Tags",
     statTranslated: "Translated",
     statStarted: "Blogging for",
     statChars: "Characters written",
+    statCharsSplit: (posts, notes, projects) => `Posts ${posts} · Notes ${notes} · Projects ${projects}`,
     unitCount: "",
     unitChars: "",
     statsDays: (days) => `${days.toLocaleString("en-US")} ${days === 1 ? "day" : "days"}`,
     statsFirst: (date) => `First post ${date}`,
     topTags: "Top tags",
     grassHeading: "Activity · last year",
-    grassLabel: "Posts, activities and GitHub contributions per day over the last year",
-    grassLegendBlog: "Days with posts or activities",
+    grassLabel: "Posts, notes, activities and GitHub contributions per day over the last year",
+    grassLegendBlog: "Days with posts, notes or activities",
     grassLegendGithub: "GitHub contributions",
-    grassSummary: (days, github) => `${days} ${days === 1 ? "day" : "days"} with posts or activities${github === null ? "" : ` · ${github.toLocaleString("en-US")} GitHub contributions`}`,
-    grassTitle: (date, posts, activities, github) => `${date} · ${posts} posts · ${activities} activities${github === null ? "" : ` · ${github} on GitHub`}`,
+    grassSummary: (days, github) => `${days} ${days === 1 ? "day" : "days"} with posts, notes or activities${github === null ? "" : ` · ${github.toLocaleString("en-US")} GitHub contributions`}`,
+    grassTitle: (date, posts, notes, activities, github) => `${date} · ${posts} posts · ${notes} notes · ${activities} activities${github === null ? "" : ` · ${github} on GitHub`}`,
     less: "Less",
     more: "More",
     monthlyHeading: "By month · last 12 months",
     monthShort: (month) => new Intl.DateTimeFormat("en-US", { month: "short", timeZone: "UTC" }).format(new Date(Date.UTC(2000, month - 1, 1))),
+    projectStart: "Project started",
+    projectStartTitle: (names) => `Project started: ${names.join(", ")}`,
     languagesHeading: "Code block languages",
     languagesOther: "Other",
     languagesEmpty: "No code blocks with a language yet.",

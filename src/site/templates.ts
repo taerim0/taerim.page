@@ -912,7 +912,8 @@ export function statsPage({ site, locale = SOURCE_LOCALE, stats }: { site: SiteC
   const n = (value: number) => value.toLocaleString(locale === SOURCE_LOCALE ? "ko-KR" : "en-US");
   const row = (label: string, value: string, unit: string, sub?: string) =>
     html`<div class="stat-row"><dt>${label}</dt><dd><span class="stat-value">${value}</span>${unit ? html`<span class="stat-unit">${unit}</span>` : ""}${sub ? html`<span class="stat-sub">${sub}</span>` : ""}</dd></div>`;
-  const maxMonth = Math.max(1, ...stats.months.map((bar) => bar.posts + bar.activities));
+  const monthTotal = (bar: SiteStats["months"][number]) => bar.posts + bar.notes + bar.activities;
+  const maxMonth = Math.max(1, ...stats.months.map(monthTotal));
   const pct = (value: number) => `${Math.round((value / maxMonth) * 1000) / 10}%`;
   const body = html`
     <h1 class="list-heading">${m.statsHeading}</h1>
@@ -921,11 +922,13 @@ export function statsPage({ site, locale = SOURCE_LOCALE, stats }: { site: SiteC
         <section class="card stats-numbers" aria-label="${m.statsHeading}">
           <dl class="stat-list">
             ${row(m.statPosts, n(stats.posts), m.unitCount)}
+            ${row(m.statNotes, n(stats.notes), m.unitCount)}
             ${row(m.statActivities, n(stats.activities), m.unitCount)}
+            ${row(m.statProjects, n(stats.projects), m.unitCount)}
             ${row(m.statTags, n(stats.tags), m.unitCount)}
-            ${row(m.statTranslated, n(stats.translated), `/ ${n(stats.posts)}`)}
+            ${row(m.statTranslated, n(stats.translated), `/ ${n(stats.posts + stats.notes)}`)}
             ${stats.days === null ? "" : row(m.statStarted, m.statsDays(stats.days), "", m.statsFirst(formatDay(stats.firstDate!, locale)))}
-            ${row(m.statChars, n(stats.chars), m.unitChars)}
+            ${row(m.statChars, n(stats.chars.total), m.unitChars, m.statCharsSplit(n(stats.chars.posts), n(stats.chars.notes), n(stats.chars.projects)))}
           </dl>
         </section>
         ${stats.topTags.length === 0
@@ -951,7 +954,7 @@ export function statsPage({ site, locale = SOURCE_LOCALE, stats }: { site: SiteC
                 (week) => html`<div class="grass-week">${week.map((day) =>
                   day === null
                     ? html`<span class="grass-day is-future"></span>`
-                    : html`<span class="grass-day lv-${day.level}" title="${m.grassTitle(formatDay(day.date, locale), day.posts, day.activities, day.github)}"></span>`,
+                    : html`<span class="grass-day lv-${day.level}" title="${m.grassTitle(formatDay(day.date, locale), day.posts, day.notes, day.activities, day.github)}"></span>`,
                 )}</div>`,
               )}</div>
             </div>
@@ -966,15 +969,17 @@ export function statsPage({ site, locale = SOURCE_LOCALE, stats }: { site: SiteC
         <section class="card stats-months" aria-labelledby="stats-months">
           <div class="stats-card-head">
             <h2 class="card-heading" id="stats-months">${m.monthlyHeading}</h2>
-            <p class="stats-card-sub"><span class="key key-post"></span>${m.statPosts} <span class="key key-activity"></span>${m.statActivities}</p>
+            <p class="stats-card-sub"><span class="key key-post"></span>${m.statPosts} <span class="key key-note"></span>${m.statNotes} <span class="key key-activity"></span>${m.statActivities} <span class="key-project" aria-hidden="true">◆</span>${m.projectStart}</p>
           </div>
           <ol class="month-bars">${stats.months.map(
             (bar) => html`<li class="month-bar">
-              <span class="month-total">${bar.posts + bar.activities || ""}</span>
-              <span class="month-stack" title="${bar.year}-${String(bar.month).padStart(2, "0")} · ${m.statPosts} ${bar.posts} · ${m.statActivities} ${bar.activities}">
+              <span class="month-total">${monthTotal(bar) || ""}</span>
+              <span class="month-stack" title="${bar.year}-${String(bar.month).padStart(2, "0")} · ${m.statPosts} ${bar.posts} · ${m.statNotes} ${bar.notes} · ${m.statActivities} ${bar.activities}">
                 <span class="month-activity" style="height: ${pct(bar.activities)}"></span>
+                <span class="month-note" style="height: ${pct(bar.notes)}"></span>
                 <span class="month-post" style="height: ${pct(bar.posts)}"></span>
               </span>
+              <span class="month-project">${bar.projectStarts.length === 0 ? "" : html`<span title="${m.projectStartTitle(bar.projectStarts)}">◆${bar.projectStarts.length > 1 ? bar.projectStarts.length : ""}</span>`}</span>
               <span class="month-label">${m.monthShort(bar.month)}</span>
             </li>`,
           )}</ol>

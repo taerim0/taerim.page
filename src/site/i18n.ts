@@ -44,6 +44,8 @@ export interface Messages {
   byYear: string;
   allShort: string;
   allTags: string;
+  /** 홈 태그 카드 아래 (설계 25) */
+  homeAllTags: (count: number) => string;
   toc: string;
   /** 번역 언어 목록에서 아직 번역 안 된 글 표시 */
   koreanOnly: string;
@@ -183,6 +185,7 @@ export const MESSAGES: Record<Locale, Messages> = {
     byYear: "연도",
     allShort: "전체",
     allTags: "모든 태그 →",
+    homeAllTags: (count) => `태그 ${count.toLocaleString("ko-KR")}개 모두 보기 →`,
     toc: "목차",
     koreanOnly: "KR",
     koreanOnlyTitle: "아직 번역되지 않은 글 (한국어)",
@@ -294,6 +297,7 @@ export const MESSAGES: Record<Locale, Messages> = {
     byYear: "Years",
     allShort: "All",
     allTags: "All tags →",
+    homeAllTags: (count) => `All ${count.toLocaleString("en-US")} tags →`,
     toc: "Contents",
     koreanOnly: "KR",
     koreanOnlyTitle: "Not translated yet (Korean only)",

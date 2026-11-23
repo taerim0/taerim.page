@@ -136,6 +136,10 @@ a { color: var(--accent); }
 .home-tags { padding: 18px 24px; font-size: .92em; }
 .home-tags .tag { color: var(--text); text-decoration: none; }
 .home-tags .tag:hover { color: var(--accent); }
+/* 많이 쓴 태그만 보일 때 아래 "태그 n개 모두 보기 →" (설계 25) */
+.home-tags-more { margin: 10px 0 0; padding-top: 8px; border-top: 1px solid var(--line-soft); font-size: .92em; }
+.home-tags-more a { color: var(--accent); text-decoration: none; }
+.home-tags-more a:hover { text-decoration: underline; }
 /* 큰 카드: 그림 왼쪽·글 오른쪽, 좁으면 그림 위 */
 .featured { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); overflow: hidden; }
 .featured-image { display: block; min-height: 260px; background: var(--thumb-bg); }

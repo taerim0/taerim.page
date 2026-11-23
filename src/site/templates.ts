@@ -645,6 +645,20 @@ interface HomePageProps {
   projects?: readonly Project[];
 }
 
+/** 홈 태그 카드에 보일 태그 수 (설계 25). 넘치면 "태그 n개 모두 보기 →" */
+export const HOME_TAG_COUNT = 8;
+
+/**
+ * 홈 태그 카드 (설계 25, 시안 T-1): 많이 쓴 태그 HOME_TAG_COUNT개, 많이 쓴 순.
+ * 수가 같으면 얕은 것(부모) 먼저 → 이름순. 고른 것끼리 tagList가 트리로 보여줌
+ */
+export function homeTopTags(tags: readonly TagCount[], tree?: TagTree): TagCount[] {
+  const depth = (name: string) => tree?.depthOf(name) ?? 0;
+  return [...tags]
+    .sort((a, b) => b.count - a.count || depth(a.name) - depth(b.name) || (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))
+    .slice(0, HOME_TAG_COUNT);
+}
+
 /** 홈에 보일 최근 프로젝트 수 (설계 19) */
 export const HOME_PROJECT_COUNT = 2;
 
@@ -669,7 +683,8 @@ export function homePage({ site, locale = SOURCE_LOCALE, profile, posts, tags, t
           ? ""
           : html`<details class="home-tags card" open>
           <summary class="card-heading">${m.tagsHeading}</summary>
-          ${tagList(locale, tags, tree)}
+          ${tagList(locale, homeTopTags(tags, tree), tree)}
+          ${tags.length > HOME_TAG_COUNT ? html`<p class="home-tags-more"><a href="${localizedPath(locale, TAGS_PATH)}">${m.homeAllTags(tags.length)}</a></p>` : ""}
         </details>`}
       </aside>
       <section class="home-main" aria-labelledby="home-latest">

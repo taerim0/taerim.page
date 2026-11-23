@@ -596,13 +596,23 @@ export function untranslatedPostPage({ site, locale, post, bodyHtml }: Untransla
 
 /**
  * 태그 모음. 상하관계가 있으면 트리(들여쓴 목록)로 (설계 14). 개수는 그 태그 + 하위 태그 글 (중복 없이)
+ * 위에 검색칸 (설계 26, 시안 G-1): 거르기는 방문자 스크립트(SITE_SCRIPT의 TS), 스크립트가 없으면 검색칸을 CSS로 숨김
  */
 export function tagsPage({ site, locale = SOURCE_LOCALE, tags, tree }: { site: SiteConfig; locale?: Locale; tags: TagCount[]; tree?: TagTree }): Html {
   const m = MESSAGES[locale];
   // 제목은 카드 밖, 같은 크기 (설계 16-15)
   const body = html`
     <h1 class="list-heading">${m.tagsHeading}</h1>
-    <div class="card page-card">${tags.length === 0 ? html`<p class="empty">${m.emptyTags}</p>` : tagList(locale, tags, tree)}</div>`;
+    ${tags.length === 0
+      ? html`<div class="card page-card"><p class="empty">${m.emptyTags}</p></div>`
+      : html`<div class="card page-card tags-card">
+      <div class="tag-search">
+        <input class="search-input tag-search-input" type="search" placeholder="${m.tagSearchPlaceholder}" aria-label="${m.tagSearchPlaceholder}" autocomplete="off">
+        <p class="tag-search-meta" aria-live="polite" data-all="${m.tagSearchAll}" data-some="${m.tagSearchSome}"></p>
+      </div>
+      ${tagList(locale, tags, tree)}
+      <p class="tag-search-empty" hidden>${m.tagSearchEmpty} <a href="${localizedPath(locale, SEARCH_PATH)}">${m.tagSearchPosts}</a></p>
+    </div>`}`;
   return layout({ site, locale, title: m.tagsHeading, path: TAGS_PATH, section: "posts", bodyClass: "page-plain", body });
 }
 

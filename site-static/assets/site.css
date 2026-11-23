@@ -556,6 +556,16 @@ a.pager-num:hover { border-color: var(--accent); color: var(--accent); }
 .page-card { padding: 28px 32px; }
 .page-card > :first-child { margin-top: 0; }
 .page-card > :last-child { margin-bottom: 0; }
+/* 태그 탭 검색 (설계 26, 시안 G-1): 스크립트가 있을 때만 검색칸, 넓으면 두 열 */
+.tag-search { display: none; }
+.js .tag-search { display: block; margin-bottom: 18px; }
+.tag-search-meta { margin: 6px 0 0; color: var(--muted); font-size: .85em; }
+.tags-card .tag-tree-root, .tags-card .tag-cloud { columns: 2; column-gap: 40px; }
+.tags-card .tag-tree-root > li { break-inside: avoid; }
+.tags-card mark { background: color-mix(in srgb, var(--accent) 25%, transparent); color: inherit; border-radius: 2px; }
+.tag-search-empty { margin: 0; color: var(--muted); }
+.tag-search-empty a { color: var(--accent); text-decoration: none; }
+@media (max-width: 599px) { .tags-card .tag-tree-root, .tags-card .tag-cloud { columns: 1; } }
 @media (max-width: 599px) { .page-card { padding: 20px; } }
 .page-stats .list-heading, .page-plain .list-heading { margin: 0 0 16px; }
 

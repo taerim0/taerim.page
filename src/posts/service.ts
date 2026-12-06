@@ -2,7 +2,8 @@ import { ConflictError, NotFoundError, ValidationError } from "./errors.ts";
 import { MAX_PAGE_SIZE } from "./repository.ts";
 import type { PostRepository } from "./repository.ts";
 import { TagTree } from "./tag-tree.ts";
-import type { Page, Post, PostCounts, PostDraft, PostListFilter, PostSummary, TagNode } from "./types.ts";
+import { KIND_LABELS, sideOfKind, SIDE_LABELS } from "./types.ts";
+import type { Page, Post, PostCounts, PostDraft, PostKind, PostListFilter, PostSummary, Side, TagNode } from "./types.ts";
 import { isAllowedTag, normalizeTag, TAG_CHARS_MESSAGE, validateKind, validatePostInput, validatePostPatch } from "./validation.ts";
 
 /** 서비스 설정 */
@@ -73,6 +74,7 @@ export class PostService {
   async listTags(): Promise<TagNode[]> {
     const [parents, usage] = await Promise.all([this.#repo.listTagParents(), this.#repo.listTagUsage()]);
     const tree = new TagTree(parents);
+    const sides = new Map(parents.map((tag) => [tag.name, tag.side]));
     const postsByTag = new Map<string, Set<number>>();
     for (const { name, postId } of usage) {
       const set = postsByTag.get(name) ?? new Set<number>();
@@ -82,7 +84,7 @@ export class PostService {
     return tree.names().map((name) => {
       const total = new Set<number>();
       for (const tag of [name, ...tree.descendantsOf(name)]) for (const id of postsByTag.get(tag) ?? []) total.add(id);
-      return { name, parent: tree.parentOf(name), count: postsByTag.get(name)?.size ?? 0, total: total.size };
+      return { name, parent: tree.parentOf(name), side: sides.get(name) ?? "tech", count: postsByTag.get(name)?.size ?? 0, total: total.size };
     });
   }
 
@@ -98,11 +100,40 @@ export class PostService {
       if (tag === null) continue;
       if (tag === "" || !isAllowedTag(tag)) throw new ValidationError([{ field: "tags", message: `${TAG_CHARS_MESSAGE}: ${tag}` }]);
     }
-    if (parent !== null && (await this.#tree()).wouldCycle(name, parent)) {
+    const tags = await this.#repo.listTagParents();
+    if (parent !== null && new TagTree(tags).wouldCycle(name, parent)) {
       throw new ConflictError(`#${parent}은(는) #${name}의 하위 태그라서 상위로 둘 수 없어요`);
     }
-    await this.#repo.setTagParent(name, parent);
+    // 부모와 자식은 같은 쪽 (설계 27). 새로 생기는 태그는 있는 쪽을 따라감, 둘 다 없으면 Tech
+    const sides = new Map(tags.map((tag) => [tag.name, tag.side]));
+    const nameSide = sides.get(name);
+    const parentSide = parent === null ? undefined : sides.get(parent);
+    if (parent !== null && nameSide !== undefined && parentSide !== undefined && nameSide !== parentSide) {
+      throw new ConflictError(`#${name}은(는) ${SIDE_LABELS[nameSide]} 태그, #${parent}은(는) ${SIDE_LABELS[parentSide]} 태그라서 위아래로 둘 수 없어요`);
+    }
+    await this.#repo.setTagParent(name, parent, nameSide ?? parentSide ?? "tech");
     return this.listTags();
+  }
+
+  /**
+   * 태그가 모두 side 쪽인지 확인 (설계 27). 없는 태그는 그 쪽으로 새로 생길 것이므로 통과.
+   * 다른 쪽 태그가 있으면 ValidationError. 프로젝트 저장도 이걸로 확인한다 (프로젝트는 Tech)
+   * @param target 오류 문구에 쓸 이름 ("여행", "프로젝트" …)
+   */
+  async assertTagsOnSide(tags: readonly string[], side: Side, target: string): Promise<void> {
+    if (tags.length === 0) return;
+    const sides = new Map((await this.#repo.listTagParents()).map((tag) => [tag.name, tag.side]));
+    const wrong = tags.filter((tag) => (sides.get(tag) ?? side) !== side);
+    if (wrong.length === 0) return;
+    const list = wrong.map((tag) => `#${tag}`).join(", ");
+    throw new ValidationError([{ field: "tags", message: `${list}은(는) ${SIDE_LABELS[side === "tech" ? "life" : "tech"]} 태그라서 ${target}에 붙일 수 없어요` }]);
+  }
+
+  /** 글에 붙일 태그 확인 + 없는 태그를 글의 쪽으로 만들어 둠 */
+  async #prepareTags(tags: readonly string[], kind: PostKind): Promise<void> {
+    const side = sideOfKind(kind);
+    await this.assertTagsOnSide(tags, side, KIND_LABELS[kind]);
+    await this.#repo.ensureTags(tags, side);
   }
 
   async #tree(): Promise<TagTree> {
@@ -114,6 +145,7 @@ export class PostService {
   /** 새 글. 항상 초안으로 시작한다. */
   async create(raw: unknown): Promise<Post> {
     const input = validatePostInput(raw);
+    await this.#prepareTags(input.tags, input.kind);
     const at = this.#timestamp();
     return this.#repo.create({
       ...input,
@@ -133,6 +165,7 @@ export class PostService {
   async save(id: number, raw: unknown): Promise<SaveResult> {
     const patch = validatePostPatch(raw);
     const post = await this.#requirePost(id);
+    if (patch.tags !== undefined) await this.#prepareTags(patch.tags, post.kind ?? "post");
     const at = this.#timestamp();
 
     if (post.status === "draft") {
@@ -157,13 +190,21 @@ export class PostService {
   }
 
   /**
-   * 종류 바꾸기 (설계 17): 글 ↔ 노트. 작업본을 거치지 않고 바로 바뀐다 (공개 사이트는 다음 배포에,
+   * 종류 바꾸기 (설계 17·27): 글 · 노트 · 여행. 작업본을 거치지 않고 바로 바뀐다 (공개 사이트는 다음 배포에,
    * 옛 주소는 빌드가 _redirects로 옮김). 수정 시각은 그대로 (내용이 바뀐 게 아니므로)
+   * 쪽이 바뀌는 바꾸기(글·노트 ↔ 여행)는 글이나 작업본에 태그가 있으면 ConflictError — 태그를 말없이 옮기거나 떼지 않음
    */
   async setKind(id: number, raw: unknown): Promise<Post> {
     const kind = validateKind(raw);
     const post = await this.#requirePost(id);
-    if ((post.kind ?? "post") === kind) return post;
+    const from = post.kind ?? "post";
+    if (from === kind) return post;
+    if (sideOfKind(from) !== sideOfKind(kind)) {
+      const draft = await this.#repo.getDraft(id);
+      if (post.tags.length > 0 || (draft?.tags.length ?? 0) > 0) {
+        throw new ConflictError(`태그를 먼저 떼 주세요 — ${SIDE_LABELS[sideOfKind(from)]} 태그는 ${KIND_LABELS[kind]}에 붙일 수 없어요`);
+      }
+    }
     return this.#updateOrThrow(id, { kind });
   }
 

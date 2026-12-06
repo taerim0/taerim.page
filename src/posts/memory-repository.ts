@@ -11,7 +11,8 @@ import type {
   PostListFilter,
   PostSummary,
   TagCount,
-  TagParent,
+  Side,
+  TagInfo,
   TagUsage,
 } from "./types.ts";
 
@@ -27,6 +28,8 @@ export class MemoryPostRepository implements PostRepository {
   readonly #drafts = new Map<number, PostDraft>();
   /** 태그 이름 → 부모 이름 (설계 14). 부모를 정한 적 없는 태그는 없음(= 맨 위) */
   readonly #tagParents = new Map<string, string | null>();
+  /** 태그 쪽 (설계 27). 없으면 tech (D1 칸 기본값과 같게) */
+  readonly #tagSides = new Map<string, Side>();
   /** 다음에 붙일 id. 줄어들지 않으므로 지운 번호를 다시 쓰지 않는다. */
   #nextId = 1;
 
@@ -171,6 +174,7 @@ export class MemoryPostRepository implements PostRepository {
       published: live.filter((post) => post.status === "published").length,
       posts: live.filter((post) => (post.kind ?? "post") === "post").length,
       notes: live.filter((post) => post.kind === "note").length,
+      travels: live.filter((post) => post.kind === "travel").length,
       edited: live.filter((post) => this.#drafts.has(post.id)).length,
     };
   }
@@ -182,16 +186,22 @@ export class MemoryPostRepository implements PostRepository {
       .map((post) => structuredClone(post));
   }
 
-  async listTagParents(): Promise<TagParent[]> {
-    const names = new Set(this.#tagParents.keys());
+  async listTagParents(): Promise<TagInfo[]> {
+    const names = new Set([...this.#tagParents.keys(), ...this.#tagSides.keys()]);
     for (const post of this.#posts.values()) for (const tag of post.tags) names.add(tag);
     for (const draft of this.#drafts.values()) for (const tag of draft.tags) names.add(tag);
-    return sortTagNames([...names]).map((name) => ({ name, parent: this.#tagParents.get(name) ?? null }));
+    return sortTagNames([...names]).map((name) => ({ name, parent: this.#tagParents.get(name) ?? null, side: this.#tagSides.get(name) ?? "tech" }));
   }
 
-  async setTagParent(name: string, parent: string | null): Promise<void> {
+  async setTagParent(name: string, parent: string | null, side: Side): Promise<void> {
+    await this.ensureTags(parent === null ? [name] : [name, parent], side);
     if (parent !== null && !this.#tagParents.has(parent)) this.#tagParents.set(parent, null);
     this.#tagParents.set(name, parent);
+  }
+
+  async ensureTags(names: readonly string[], side: Side): Promise<void> {
+    const known = new Set((await this.listTagParents()).map((tag) => tag.name));
+    for (const name of names) if (!known.has(name) && !this.#tagSides.has(name)) this.#tagSides.set(name, side);
   }
 
   async listTagUsage(): Promise<TagUsage[]> {

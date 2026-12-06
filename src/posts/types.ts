@@ -5,9 +5,24 @@ export type PostStatus = "draft" | "published";
  * 글 한 편.
  * 시각은 모두 ISO 8601 UTC 문자열이다. (예: "2026-11-07T10:00:00.000Z")
  */
-/** 글 종류 (설계 17): 글 = 다른 사람이 읽는 글, 노트 = 공부 정리 */
-export const POST_KINDS = ["post", "note"] as const;
+/** 글 종류 (설계 17, 27): 글 = 다른 사람이 읽는 글, 노트 = 공부 정리, 여행 = Life 쪽 */
+export const POST_KINDS = ["post", "note", "travel"] as const;
 export type PostKind = (typeof POST_KINDS)[number];
+
+/** 쪽 (설계 27): Tech = 글·노트·프로젝트·활동, Life = 여행. 글에는 저장하지 않고 종류에서 계산 */
+export const TAG_SIDES = ["tech", "life"] as const;
+export type Side = (typeof TAG_SIDES)[number];
+
+/** 종류가 속한 쪽 */
+export function sideOfKind(kind: PostKind): Side {
+  return kind === "travel" ? "life" : "tech";
+}
+
+/** 종류 이름 (오류 문구용) */
+export const KIND_LABELS: Record<PostKind, string> = { post: "글", note: "노트", travel: "여행" };
+
+/** 쪽 이름 (오류 문구용) */
+export const SIDE_LABELS: Record<Side, string> = { tech: "Tech", life: "Life" };
 
 /** 종류가 없으면(예전 데이터·테스트) 글 */
 export function kindOf(post: { kind?: PostKind }): PostKind {
@@ -97,9 +112,10 @@ export interface PostCounts {
   published: number;
   /** 반영 안 한 수정본이 있는 글 */
   edited: number;
-  /** 종류별 (설계 17, 휴지통 제외) */
+  /** 종류별 (설계 17·27, 휴지통 제외) */
   posts: number;
   notes: number;
+  travels: number;
 }
 
 /** 페이지로 끊은 목록 결과 */
@@ -126,12 +142,17 @@ export interface TagParent {
   parent: string | null;
 }
 
+/** 저장소가 돌려주는 태그 하나: 부모 + 쪽 (설계 27) */
+export interface TagInfo extends TagParent {
+  side: Side;
+}
+
 /**
  * 관리자 화면용 태그 하나 (설계 14): 부모와 글 수
  * - count: 이 태그가 직접 붙은 글 수
  * - total: 이 태그나 하위 태그가 붙은 글 수 (중복 없이) = 상위 태그로 거를 때 나오는 글 수
  */
-export interface TagNode extends TagParent {
+export interface TagNode extends TagInfo {
   count: number;
   total: number;
 }

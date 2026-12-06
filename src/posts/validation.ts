@@ -30,10 +30,12 @@ export interface PostInput {
 /** 새 글 입력: 내용 + 종류 (설계 17, 안 보내면 글) */
 export type NewPostInput = PostInput & { kind: PostKind };
 
-/** 종류 검사 (설계 17). 문제가 있으면 ValidationError */
+const KIND_MESSAGE = "종류는 글(post), 노트(note), 여행(travel) 중 하나예요";
+
+/** 종류 검사 (설계 17·27). 문제가 있으면 ValidationError */
 export function validateKind(raw: unknown): PostKind {
   if (typeof raw === "string" && (POST_KINDS as readonly string[]).includes(raw)) return raw as PostKind;
-  throw new ValidationError([{ field: "kind", message: "종류는 글(post) 또는 노트(note)예요" }]);
+  throw new ValidationError([{ field: "kind", message: KIND_MESSAGE }]);
 }
 
 /** 고칠 때 넣는 값: 보낸 칸만 들어 있다. */
@@ -54,7 +56,7 @@ export function validatePostInput(raw: unknown): NewPostInput {
     try {
       kind = validateKind(data.kind);
     } catch {
-      issues.push({ field: "kind", message: "종류는 글(post) 또는 노트(note)예요" });
+      issues.push({ field: "kind", message: KIND_MESSAGE });
     }
   }
   const input: NewPostInput = {

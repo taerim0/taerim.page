@@ -9,7 +9,8 @@ import type {
   PostListFilter,
   PostSummary,
   TagCount,
-  TagParent,
+  Side,
+  TagInfo,
   TagUsage,
 } from "./types.ts";
 
@@ -111,14 +112,20 @@ export interface PostRepository {
   /** 태그별 글 개수. 휴지통 글은 세지 않고, 개수가 0인 태그는 빼고, 이름순 */
   listTags(): Promise<TagCount[]>;
 
-  /** 모든 태그(안 쓰이는 것 포함)와 그 부모, 이름순 (설계 14) */
-  listTagParents(): Promise<TagParent[]>;
+  /** 모든 태그(안 쓰이는 것 포함)와 그 부모·쪽, 이름순 (설계 14·27) */
+  listTagParents(): Promise<TagInfo[]>;
 
   /**
-   * 태그의 부모를 정한다. null이면 맨 위로. 두 태그 모두 없으면 새로 만든다.
-   * 순환 검사는 부르는 쪽(서비스)이 한다
+   * 태그의 부모를 정한다. null이면 맨 위로. 없는 태그는 side 쪽으로 새로 만든다.
+   * 순환·쪽 검사는 부르는 쪽(서비스)이 한다
    */
-  setTagParent(name: string, parent: string | null): Promise<void>;
+  setTagParent(name: string, parent: string | null, side: Side): Promise<void>;
+
+  /**
+   * 없는 태그를 side 쪽으로 만들어 둔다 (있는 태그는 그대로, 설계 27).
+   * 글을 저장하기 전에 서비스가 불러서, 저장할 때 새로 생기는 태그가 글의 쪽을 갖게 한다
+   */
+  ensureTags(names: readonly string[], side: Side): Promise<void>;
 
   /** 태그-글 연결 전부 (휴지통 글 제외). 하위 태그까지 합친 글 수 계산용 */
   listTagUsage(): Promise<TagUsage[]>;

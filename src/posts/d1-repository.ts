@@ -14,7 +14,8 @@ import type {
   PostStatus,
   PostSummary,
   TagCount,
-  TagParent,
+  Side,
+  TagInfo,
   TagUsage,
 } from "./types.ts";
 
@@ -301,13 +302,14 @@ export class D1PostRepository implements PostRepository {
                 COALESCE(SUM(p.status = 'published'), 0) AS published,
                 COALESCE(SUM(EXISTS (SELECT 1 FROM post_drafts d WHERE d.post_id = p.id)), 0) AS edited,
                 COALESCE(SUM(p.kind = 'post'), 0) AS posts,
-                COALESCE(SUM(p.kind = 'note'), 0) AS notes
+                COALESCE(SUM(p.kind = 'note'), 0) AS notes,
+                COALESCE(SUM(p.kind = 'travel'), 0) AS travels
          FROM posts p WHERE p.deleted_at IS NULL`,
       )
-      .first<{ all_posts: number; draft: number; published: number; edited: number; posts: number; notes: number }>();
+      .first<{ all_posts: number; draft: number; published: number; edited: number; posts: number; notes: number; travels: number }>();
     return {
       all: Number(row?.all_posts ?? 0), draft: Number(row?.draft ?? 0), published: Number(row?.published ?? 0), edited: Number(row?.edited ?? 0),
-      posts: Number(row?.posts ?? 0), notes: Number(row?.notes ?? 0),
+      posts: Number(row?.posts ?? 0), notes: Number(row?.notes ?? 0), travels: Number(row?.travels ?? 0),
     };
   }
 
@@ -337,19 +339,24 @@ export class D1PostRepository implements PostRepository {
       .sort((a, b) => compareTagNames(a.name, b.name));
   }
 
-  async listTagParents(): Promise<TagParent[]> {
+  async listTagParents(): Promise<TagInfo[]> {
     const { results } = await this.#db
-      .prepare("SELECT t.name AS name, parent.name AS parent FROM tags t LEFT JOIN tags parent ON parent.id = t.parent_id")
-      .all<{ name: string; parent: string | null }>();
-    return results.map((row) => ({ name: row.name, parent: row.parent })).sort((a, b) => compareTagNames(a.name, b.name));
+      .prepare("SELECT t.name AS name, parent.name AS parent, t.side AS side FROM tags t LEFT JOIN tags parent ON parent.id = t.parent_id")
+      .all<{ name: string; parent: string | null; side: Side }>();
+    return results.map((row) => ({ name: row.name, parent: row.parent, side: row.side })).sort((a, b) => compareTagNames(a.name, b.name));
   }
 
-  async setTagParent(name: string, parent: string | null): Promise<void> {
+  async setTagParent(name: string, parent: string | null, side: Side): Promise<void> {
     const names = JSON.stringify(parent === null ? [name] : [name, parent]);
     await this.#db.batch([
-      this.#db.prepare("INSERT OR IGNORE INTO tags (name) SELECT value FROM json_each(?)").bind(names),
+      this.#db.prepare("INSERT OR IGNORE INTO tags (name, side) SELECT value, ? FROM json_each(?)").bind(side, names),
       this.#db.prepare("UPDATE tags SET parent_id = (SELECT id FROM tags WHERE name = ?) WHERE name = ?").bind(parent, name),
     ]);
+  }
+
+  async ensureTags(names: readonly string[], side: Side): Promise<void> {
+    if (names.length === 0) return;
+    await this.#db.prepare("INSERT OR IGNORE INTO tags (name, side) SELECT value, ? FROM json_each(?)").bind(side, JSON.stringify([...names])).run();
   }
 
   async listTagUsage(): Promise<TagUsage[]> {

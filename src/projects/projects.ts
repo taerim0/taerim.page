@@ -358,9 +358,13 @@ export class ProjectService {
   readonly #repo: ProjectRepository;
   readonly #now: () => Date;
 
-  constructor(repo: ProjectRepository, options: { now?: () => Date } = {}) {
+  /** 붙일 태그가 Tech 쪽인지 확인 (설계 27, 글 서비스의 assertTagsOnSide). 없으면 확인 안 함 */
+  readonly #checkTags: (tags: readonly string[]) => Promise<void>;
+
+  constructor(repo: ProjectRepository, options: { now?: () => Date; checkTags?: (tags: readonly string[]) => Promise<void> } = {}) {
     this.#repo = repo;
     this.#now = options.now ?? (() => new Date());
+    this.#checkTags = options.checkTags ?? (async () => {});
   }
 
   list(options: { deleted?: boolean } = {}): Promise<Project[]> {
@@ -374,11 +378,15 @@ export class ProjectService {
   }
 
   async create(raw: unknown): Promise<Project> {
-    return this.#repo.create(validateProject(raw), this.#now().toISOString());
+    const input = validateProject(raw);
+    await this.#checkTags(input.tags);
+    return this.#repo.create(input, this.#now().toISOString());
   }
 
   async update(id: number, raw: unknown): Promise<Project> {
-    const project = await this.#repo.update(id, validateProject(raw), this.#now().toISOString());
+    const input = validateProject(raw);
+    await this.#checkTags(input.tags);
+    const project = await this.#repo.update(id, input, this.#now().toISOString());
     if (!project) throw new NotFoundError("프로젝트를 찾을 수 없어요 (휴지통에 있으면 먼저 되살려 주세요)");
     return project;
   }

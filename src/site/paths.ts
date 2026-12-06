@@ -13,9 +13,14 @@ export function notePath(id: number): string {
   return `/notes/${id}`;
 }
 
-/** 글이든 노트든 그 종류의 주소 (설계 17). 종류가 없으면 글 */
-export function entryPath(post: { id: number; kind?: "post" | "note" }): string {
-  return post.kind === "note" ? notePath(post.id) : postPath(post.id);
+/** 여행 주소 (설계 27). 예) 42 → "/travel/42" */
+export function travelPath(id: number): string {
+  return `${TRAVEL_PATH}/${id}`;
+}
+
+/** 글·노트·여행 그 종류의 주소 (설계 17·27). 종류가 없으면 글 */
+export function entryPath(post: { id: number; kind?: "post" | "note" | "travel" }): string {
+  return post.kind === "note" ? notePath(post.id) : post.kind === "travel" ? travelPath(post.id) : postPath(post.id);
 }
 
 /**
@@ -32,6 +37,9 @@ export const POSTS_PATH = "/posts";
 
 /** 노트 목록 주소 (설계 17) */
 export const NOTES_PATH = "/notes";
+
+/** 여행 목록 주소 (설계 27, 공개 페이지는 3단계) */
+export const TRAVEL_PATH = "/travel";
 
 /** 프로젝트 목록 주소 (설계 18) */
 export const PROJECTS_PATH = "/projects";

@@ -86,11 +86,9 @@ export interface Messages {
   /** Life 종류 (설계 29): 상단바·목록 제목·빈 목록·이전 다음 */
   life: Record<"travel" | "daily", { nav: string; empty: string; prev: string; next: string }>;
   /** 상단바 B (설계 30-1): 상자 안 짧은 설명 */
-  navPostsDesc: string;
   /** 홈 Life 구역 (설계 30-2) */
   homeLifeHeading: string;
   homeLifeMore: Record<"travel" | "daily", string>;
-  navNotesDesc: string;
   projectsHeading: string;
   emptyProjects: string;
   projectStatus: Record<"active" | "done" | "paused", string>;
@@ -231,10 +229,8 @@ export const MESSAGES: Record<Locale, Messages> = {
       travel: { nav: "여행", empty: "아직 여행 글이 없어요.", prev: "← 이전 여행", next: "다음 여행 →" },
       daily: { nav: "일상", empty: "아직 일상 글이 없어요.", prev: "← 이전 일상", next: "다음 일상 →" },
     },
-    navPostsDesc: "다른 사람이 읽는 글",
     homeLifeHeading: "최근 Life 글",
     homeLifeMore: { travel: "모든 여행 →", daily: "모든 일상 →" },
-    navNotesDesc: "공부 정리",
     projectsHeading: "프로젝트",
     emptyProjects: "아직 프로젝트가 없어요.",
     projectStatus: { active: "진행 중", done: "끝남", paused: "쉬는 중" },
@@ -357,10 +353,8 @@ export const MESSAGES: Record<Locale, Messages> = {
       travel: { nav: "Travel", empty: "No travel posts yet.", prev: "← Previous", next: "Next →" },
       daily: { nav: "Daily", empty: "No daily posts yet.", prev: "← Previous", next: "Next →" },
     },
-    navPostsDesc: "Write-ups",
     homeLifeHeading: "Recent Life posts",
     homeLifeMore: { travel: "All travel →", daily: "All daily →" },
-    navNotesDesc: "Study notes",
     projectsHeading: "Projects",
     emptyProjects: "No projects yet.",
     projectStatus: { active: "Active", done: "Done", paused: "Paused" },

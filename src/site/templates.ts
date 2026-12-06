@@ -142,13 +142,13 @@ export function layout(props: LayoutProps): Html {
       <nav class="site-nav">
         <!-- 상단바 B (설계 30-1): 라벨은 링크가 아니라 아래 떠 있는 상자를 열기만 -->
         ${navGroup("tech", "Tech", props.section, [
-          ["posts", localizedPath(locale, POSTS_PATH), m.navPosts, m.navPostsDesc],
-          ["notes", localizedPath(locale, NOTES_PATH), m.navNotes, m.navNotesDesc],
-          ["projects", localizedPath(locale, PROJECTS_PATH), m.navProjects, null],
+          ["posts", localizedPath(locale, POSTS_PATH), m.navPosts],
+          ["notes", localizedPath(locale, NOTES_PATH), m.navNotes],
+          ["projects", localizedPath(locale, PROJECTS_PATH), m.navProjects],
         ])}
         ${navGroup("life", "Life", props.section, [
-          ["travel", localizedPath(locale, TRAVEL_PATH), m.life.travel.nav, null],
-          ["daily", localizedPath(locale, DAILY_PATH), m.life.daily.nav, null],
+          ["travel", localizedPath(locale, TRAVEL_PATH), m.life.travel.nav],
+          ["daily", localizedPath(locale, DAILY_PATH), m.life.daily.nav],
         ])}
         ${navLink(localizedPath(locale, ARCHIVE_PATH), m.navArchive, props.section === "archive")}
         ${navLink(localizedPath(locale, SEARCH_PATH), m.navSearch, props.section === "search")}
@@ -181,13 +181,13 @@ ${props.body}
  * 넓은 화면은 마우스를 올리면 CSS로 열림, 누르거나 Enter면 방문자 스크립트가 .open을 켜고 끔.
  * 지금 칸이 이 갈래에 있으면 라벨에 초록 밑줄(is-current), 상자 안 그 칸은 aria-current
  */
-function navGroup(id: string, label: string, section: LayoutProps["section"], items: readonly (readonly [NonNullable<LayoutProps["section"]>, string, string, string | null])[]): Html {
+function navGroup(id: string, label: string, section: LayoutProps["section"], items: readonly (readonly [NonNullable<LayoutProps["section"]>, string, string])[]): Html {
   const current = items.some(([key]) => key === section);
   return html`<div class="nav-group" data-nav-group>
           <button class="nav-link nav-group-label${current ? " is-current" : ""}" type="button" aria-expanded="false">${label}<svg class="nav-caret" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 4.5 6 7.5 9 4.5" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"></path></svg></button>
           <div class="nav-pop" data-group="${id}">
             <ul class="nav-pop-list">${items.map(
-              ([key, href, text, desc]) => html`<li><a class="nav-pop-link" href="${href}"${key === section ? html` aria-current="page"` : ""}><span>${text}</span>${desc ? html`<small>${desc}</small>` : ""}</a></li>`,
+              ([key, href, text]) => html`<li><a class="nav-pop-link" href="${href}"${key === section ? html` aria-current="page"` : ""}><span>${text}</span></a></li>`,
             )}</ul>
           </div>
         </div>`;

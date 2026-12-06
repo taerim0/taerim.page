@@ -34,7 +34,7 @@ import { createMathRenderer } from "../src/markdown/katex.ts";
 import { embedUrls, setEmbedResolver, setMathRenderer } from "../src/markdown/index.ts";
 import type { EmbedView } from "../src/markdown/index.ts";
 import { copyKatex } from "./copy-katex.ts";
-import { buildSite, kindRedirects } from "../src/site/build.ts";
+import { buildSite, kindRedirects, shownOnSite } from "../src/site/build.ts";
 import { D1ActivityRepository } from "../src/activities/activities.ts";
 import { D1ProjectRepository } from "../src/projects/projects.ts";
 import type { ProjectRepository } from "../src/projects/projects.ts";
@@ -236,10 +236,12 @@ async function main(): Promise<void> {
   setMathRenderer(createMathRenderer());
   const source = process.argv.includes("--remote") ? await openRemote() : await openLocal();
   try {
-    const posts = await source.posts.listPublished();
+    // 설계 27-5: 여행은 3단계(공개 페이지) 전까지 빼서 이미지·번역·옛 주소 옮기기에도 안 나가게
+    const posts = (await source.posts.listPublished()).filter(shownOnSite);
+    const shownIds = new Set(posts.map((post) => post.id));
     // 번역 언어마다 공개된 번역본 (공개된 한글 글의 것만 쓰는 건 buildSite가 거름)
     const translations: PublishedTranslation[] = [];
-    for (const lang of TRANSLATION_LANGS) translations.push(...(await source.translations.listPublished(lang)));
+    for (const lang of TRANSLATION_LANGS) translations.push(...(await source.translations.listPublished(lang)).filter((t) => shownIds.has(t.postId)));
     // 사이트 설정 (설계 15-3): 저장한 적 없으면 기본값. 프로필 사진도 이미지처럼 복사 (id 0 = 설정)
     const settings = (await source.settings.get())?.settings ?? DEFAULT_SETTINGS;
     // 활동 (설계 15-5): 내용의 이미지·임베드도 글처럼 (id 0 = 글이 아님)
@@ -289,7 +291,7 @@ async function main(): Promise<void> {
     if (redirects.length > 0) {
       const path = join(OUT_DIR, "_redirects");
       const base = await readFile(path, "utf8").catch(() => "");
-      const header = "# 글 ↔ 노트 옛 주소 (설계 17, 빌드가 만듦)";
+      const header = "# 종류를 바꾼 글의 옛 주소 (설계 17·27, 빌드가 만듦)";
       await writeFile(path, [base.trimEnd(), "", header, ...redirects, ""].join("\n"), "utf8");
     }
     // 임베드 카드 그림 (설계 13-9): R2 → dist/site/embeds/

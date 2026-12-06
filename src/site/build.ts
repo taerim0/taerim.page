@@ -13,7 +13,7 @@ import { byProjectOrder } from "../projects/projects.ts";
 import { renderDocument, renderMarkdown } from "../markdown/index.ts";
 import { compareTagNames } from "../posts/tag-order.ts";
 import { TagTree } from "../posts/tag-tree.ts";
-import { kindOf } from "../posts/types.ts";
+import { kindOf, POST_KINDS } from "../posts/types.ts";
 import type { Post, TagCount, TagParent } from "../posts/types.ts";
 import type { ImageInfo } from "../images/types.ts";
 import type { PublishedTranslation } from "../translations/types.ts";
@@ -27,7 +27,7 @@ import { computeStats } from "./stats.ts";
 import type { SiteStats } from "./stats.ts";
 import type { SearchBodies, SearchIndex, SearchItem } from "./search.ts";
 import type { ArchiveActivity } from "./archive.ts";
-import { ARCHIVE_PATH, activityAnchor, entryPath, NOTES_PATH, notePath, pagePath, projectPath, PROJECTS_PATH, scopedTagPath, postPath, POSTS_PATH, SEARCH_BODY_PATH, SEARCH_INDEX_PATH, SEARCH_PATH, STATS_PATH, tagPath, TAGS_PATH } from "./paths.ts";
+import { ARCHIVE_PATH, activityAnchor, entryPath, NOTES_PATH, pagePath, projectPath, PROJECTS_PATH, scopedTagPath, postPath, POSTS_PATH, SEARCH_BODY_PATH, SEARCH_INDEX_PATH, SEARCH_PATH, STATS_PATH, tagPath, TAGS_PATH } from "./paths.ts";
 import { absoluteUrl, archivePage, hasProjectDetail, HOME_PROJECT_COUNT, projectPage, projectsPage, searchPage, tagAllPage, TAG_ALL_POST_COUNT, statsPage, HOME_ACTIVITY_COUNT, HOME_NOTE_COUNT, HOME_POST_COUNT, homePage, listPage, notesPage, notFoundPage, postPage, tagsPage, untranslatedPostPage } from "./templates.ts";
 import type { Html, ListBrowse, PostCardData, SiteConfig, TagNav } from "./templates.ts";
 
@@ -89,6 +89,7 @@ export async function buildSite({ site: baseSite, settings, activities = [], pro
   const tree = new TagTree(tagParents);
   // 글의 태그 = 직접 고른 태그 + 상위 태그 (트리 순). 이후 목록·태그 페이지·개수·RSS가 모두 이걸로 → #개발 목록에 #react 글도
   const published = posts
+    .filter(shownOnSite)
     .filter((post) => post.status === "published" && post.deletedAt === null && post.publishedAt !== null)
     .map((post) => ({ ...post, tags: tree.withAncestors(post.tags) }))
     .sort(byNewest);
@@ -354,17 +355,27 @@ function toCard(locale: Locale, { post, translation }: LocalizedPost): PostCardD
 }
 
 /**
- * 종류를 바꾼 글의 옛 주소를 옮기는 규칙 (설계 17, _redirects 줄들). 공개 글마다 반대쪽 주소 → 지금 주소 301.
+ * 종류를 바꾼 글의 옛 주소를 옮기는 규칙 (설계 17·27, _redirects 줄들). 공개 글마다 다른 종류들의 주소 → 지금 주소 301.
  * 빌드 스크립트가 site-static/_redirects 뒤에 붙인다 (그 글이 처음부터 그 종류였어도 해롭지 않음)
  */
 export function kindRedirects(posts: readonly Post[]): string[] {
   const lines: string[] = [];
   for (const post of posts) {
     if (post.status !== "published" || post.deletedAt !== null) continue;
-    const [from, to] = kindOf(post) === "note" ? [postPath(post.id), notePath(post.id)] : [notePath(post.id), postPath(post.id)];
-    for (const locale of LOCALES) lines.push(`${localizedPath(locale, from)} ${localizedPath(locale, to)} 301`);
+    const kind = kindOf(post);
+    const to = entryPath({ id: post.id, kind });
+    for (const other of POST_KINDS) {
+      if (other === kind) continue;
+      const from = entryPath({ id: post.id, kind: other });
+      for (const locale of LOCALES) lines.push(`${localizedPath(locale, from)} ${localizedPath(locale, to)} 301`);
+    }
   }
   return lines;
+}
+
+/** 공개 사이트에 나가는 종류인지 (설계 27-5: 여행은 3단계 공개 페이지 전까지 빌드에서 뺌) */
+export function shownOnSite(post: { kind?: Post["kind"] }): boolean {
+  return kindOf(post) !== "travel";
 }
 
 /** 목록을 10개씩 끊어 페이지들을 만든다. 글이 없어도 1페이지는 만든다 ("아직 글이 없어요") */

@@ -149,33 +149,62 @@ function idFromPath() {
   return match ? Number(match[1]) : null;
 }
 
-/** 글 종류 (설계 17). 새 글은 주소 ?kind=note면 노트로 시작 @type {"post" | "note"} */
-let kind = new URLSearchParams(location.search).get("kind") === "note" ? "note" : "post";
-/** 공개 주소 (종류에 따라 /posts·/notes) */
-const publicPath = (/** @type {number} */ id) => `${kind === "note" ? "/notes" : "/posts"}/${id}`;
+/** @typedef {"post" | "note" | "travel"} Kind 글 종류 (설계 17·27) */
+/** @param {unknown} value @returns {Kind} */
+const asKind = (value) => (value === "note" || value === "travel" ? value : "post");
+/** 글 종류. 새 글은 주소 ?kind=note·travel이면 그 종류로 시작 @type {Kind} */
+let kind = asKind(new URLSearchParams(location.search).get("kind"));
+/** 종류 이름 */
+const KIND_LABELS = { post: "글", note: "노트", travel: "여행" };
+/** 종류의 쪽 (설계 27): 여행만 Life @param {Kind} k @returns {"tech" | "life"} */
+const sideOf = (k) => (k === "travel" ? "life" : "tech");
+const SIDE_LABELS = { tech: "Tech", life: "Life" };
+/** 종류의 공개 주소 @param {Kind} k @param {number} id */
+const pathOf = (k, id) => `${k === "note" ? "/notes" : k === "travel" ? "/travel" : "/posts"}/${id}`;
+/** 공개 주소 (지금 종류) */
+const publicPath = (/** @type {number} */ id) => pathOf(kind, id);
 
-/** 종류 표시: 상태 줄 "노트", 팝업 라디오·안내 */
+/**
+ * 종류 표시: 상태 줄 "노트"·"여행", 팝업 라디오·안내.
+ * 설계 28: 태그가 하나라도 있으면 다른 쪽 라디오를 흐리게 + 안내 한 줄 (서버도 거절함)
+ */
 function renderKind() {
-  $("kind-pill").hidden = kind !== "note";
-  for (const radio of /** @type {NodeListOf<HTMLInputElement>} */ (document.querySelectorAll('input[name="kind"]'))) radio.checked = radio.value === kind;
+  const pill = $("kind-pill");
+  pill.hidden = kind === "post";
+  pill.textContent = KIND_LABELS[kind];
+  const side = sideOf(kind);
+  const locked = tags.length > 0;
+  for (const radio of /** @type {NodeListOf<HTMLInputElement>} */ (document.querySelectorAll('input[name="kind"]'))) {
+    radio.checked = radio.value === kind;
+    radio.disabled = locked && sideOf(asKind(radio.value)) !== side;
+  }
+  const note = $("kind-side-note");
+  const other = side === "tech" ? "life" : "tech";
+  note.hidden = !locked;
+  note.textContent = locked ? `${SIDE_LABELS[other]}로 바꾸려면 태그를 먼저 떼 주세요 (${SIDE_LABELS[side]} 태그 ${tags.length}개)` : "";
   $("kind-help").textContent =
     postId === null ? "저장할 때 이 종류로 만들어요." : publishedPost ? `공개 주소: ${publicPath(postId)} — 바꾸면 다음 배포부터 새 주소, 옛 주소는 자동으로 옮겨 줘요.` : "고르면 바로 바뀌어요.";
+  $("tag-side-label").textContent = `· ${SIDE_LABELS[side]} 태그만`;
+  tagSearch.placeholder = `찾기 · 없는 이름이면 Enter로 새 ${SIDE_LABELS[side]} 태그`;
 }
 
-/** 팝업에서 종류를 고름: 새 글이면 기억만, 있는 글이면 바로 서버에 (공개 글은 한 번 더 확인) @param {"post" | "note"} next */
+/** 팝업에서 종류를 고름: 새 글이면 기억만, 있는 글이면 바로 서버에 (공개 글은 한 번 더 확인) @param {Kind} next */
 async function chooseKind(next) {
   if (next === kind) return;
+  const sideChanged = sideOf(next) !== sideOf(kind);
   if (postId === null) {
     kind = next;
+    if (sideChanged) useTagNodes(allTagNodes);
     renderKind();
+    renderTags();
     return;
   }
   const id = postId;
   if (publishedPost) {
-    const label = next === "note" ? "노트" : "글";
+    const label = KIND_LABELS[next];
     const ok = await confirmDialog({
       title: `${label}(으)로 바꿀까요?`,
-      message: `공개 주소가 ${publicPath(id)} → ${next === "note" ? "/notes" : "/posts"}/${id}로 바뀌어요 (다음 배포부터). 옛 주소로 들어오면 새 주소로 옮겨 줘요.`,
+      message: `공개 주소가 ${publicPath(id)} → ${pathOf(next, id)}로 바뀌어요 (다음 배포부터). 옛 주소로 들어오면 새 주소로 옮겨 줘요.`,
       confirmLabel: `${label}(으)로 바꾸기`,
     });
     if (!ok) {
@@ -185,9 +214,11 @@ async function chooseKind(next) {
   }
   await run(async () => {
     const post = await postsApi.setKind(id, next);
-    kind = post.kind === "note" ? "note" : "post";
+    kind = asKind(post.kind);
+    if (sideChanged) useTagNodes(allTagNodes);
     renderKind();
-    notify(kind === "note" ? "노트로 바꿨어요" : "글로 바꿨어요", "info");
+    renderTags();
+    notify(`${KIND_LABELS[kind]}(으)로 바꿨어요`, "info");
   });
   renderKind();
 }
@@ -200,7 +231,7 @@ async function load() {
     useTagNodes(tagNodes);
     if (forEdit) {
       postId = forEdit.post.id;
-      kind = forEdit.post.kind === "note" ? "note" : "post";
+      kind = asKind(forEdit.post.kind);
       setFromServer(forEdit.post, forEdit.draft, { overwriteInputs: true });
     } else {
       setMode("new");
@@ -344,16 +375,28 @@ function renderCounts(now) {
   return over;
 }
 
-/** 서버의 태그 목록으로 트리·자동완성 갱신 @param {import("./api.js").TagNode[]} nodes */
+/** 서버에서 받은 전체 태그 (두 쪽 모두, 설계 28) */
+let allTagNodes = /** @type {import("./api.js").TagNode[]} */ ([]);
+/** 태그 이름 → 쪽 (다른 쪽 이름을 고르려 할 때 알림) */
+let tagSides = /** @type {Map<string, "tech" | "life">} */ (new Map());
+
+/**
+ * 서버의 태그 목록으로 트리·자동완성 갱신. 트리엔 이 글 쪽의 태그만 (설계 28)
+ * @param {import("./api.js").TagNode[]} nodes
+ */
 function useTagNodes(nodes) {
-  tagTree = new TagTree(nodes);
-  tagTotals = new Map(nodes.map((node) => [node.name, node.total]));
+  allTagNodes = nodes;
+  tagSides = new Map(nodes.map((node) => [node.name, node.side]));
+  const mine = nodes.filter((node) => node.side === sideOf(kind));
+  tagTree = new TagTree(mine);
+  tagTotals = new Map(mine.map((node) => [node.name, node.total]));
 }
 
 /**
  * 글 정보 팝업의 태그 (설계 16-12): 위에 고른 칩(× 빼기, 상위 태그는 점선 "자동"), 아래 체크박스 트리
  */
 function renderTags() {
+  renderKind(); // 태그가 생기거나 없어지면 다른 쪽 종류 잠금도 바뀜 (설계 28)
   const direct = new Set(tags);
   tagChips.replaceChildren(
     ...tagTree.withAncestors(tags).map((tag) => {
@@ -505,7 +548,7 @@ function removeTag(tag) {
  */
 async function changeParent(tag, parent) {
   try {
-    useTagNodes(await setTagParent(tag, parent));
+    useTagNodes(await setTagParent(tag, parent, sideOf(kind)));
     renderTags();
     return null;
   } catch (error) {
@@ -813,6 +856,14 @@ async function addTag(text) {
   const path = text.split("/").map(normalizeTag).filter(Boolean);
   const tag = path[path.length - 1];
   if (!tag) return;
+  // 설계 28: 다른 쪽 태그는 붙일 수 없음 (서버 문구와 같게)
+  const side = sideOf(kind);
+  const foreign = path.find((name) => (tagSides.get(name) ?? side) !== side);
+  if (foreign) {
+    notify(`‘${foreign}’은(는) ${SIDE_LABELS[tagSides.get(foreign) ?? "tech"]} 태그예요 — ${KIND_LABELS[kind]}에는 ${SIDE_LABELS[side]} 태그만 붙여요`);
+    renderTags();
+    return;
+  }
   for (let i = 1; i < path.length; i++) {
     const problem = await changeParent(/** @type {string} */ (path[i]), /** @type {string} */ (path[i - 1]));
     if (problem) {
@@ -1029,7 +1080,7 @@ tagSearch.addEventListener("keydown", (event) => {
 
 // 종류 고르기 (설계 17)
 for (const radio of /** @type {NodeListOf<HTMLInputElement>} */ (document.querySelectorAll('input[name="kind"]'))) {
-  radio.addEventListener("change", () => void chooseKind(radio.value === "note" ? "note" : "post"));
+  radio.addEventListener("change", () => void chooseKind(asKind(radio.value)));
 }
 
 // 콜아웃 도움말 (설계 16-18)

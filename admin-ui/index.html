@@ -33,6 +33,11 @@
 
   <main class="list-page">
     <!-- 관리자 메인 (설계 16-11, 시안 M-6): 위 상태·찾기·새 글, 왼쪽 목록 카드, 오른쪽 고른 글 상세 -->
+    <!-- 설계 28 (시안 1-C): 맨 위 Tech / Life 탭. 숫자는 쪽별 합계, 아래 상태 개수는 탭 안의 수 -->
+    <div class="side-tabs" role="tablist" aria-label="쪽">
+      <button type="button" role="tab" data-side="tech">Tech <span class="seg-count" data-count="tech"></span></button>
+      <button type="button" role="tab" data-side="life">Life <span class="seg-count" data-count="life"></span></button>
+    </div>
     <div class="list-toolbar">
       <h1 class="list-title">글</h1>
       <div class="segmented" role="group" aria-label="상태">
@@ -42,15 +47,16 @@
         <button type="button" data-status="edited">수정본 <span class="seg-count" data-count="edited"></span></button>
       </div>
       <!-- 종류 (설계 17): 글 = 다른 사람이 읽는 글, 노트 = 공부 정리 -->
-      <div class="segmented" role="group" aria-label="종류">
+      <div class="segmented" role="group" aria-label="종류" data-side-only="tech">
         <button type="button" data-kind="">전체 <span class="seg-count" data-count="all"></span></button>
         <button type="button" data-kind="post">글 <span class="seg-count" data-count="posts"></span></button>
         <button type="button" data-kind="note">노트 <span class="seg-count" data-count="notes"></span></button>
       </div>
       <span class="toolbar-gap"></span>
       <input id="search" class="list-search" type="search" placeholder="제목 · #태그로 찾기" aria-label="제목으로 찾기 (#태그를 쓰면 그 태그로 거름)" autocomplete="off">
-      <a class="button primary" href="/posts/new">+ 새 글</a>
-      <a class="button" href="/posts/new?kind=note">+ 새 노트</a>
+      <a class="button primary" href="/posts/new" data-side-only="tech">+ 새 글</a>
+      <a class="button" href="/posts/new?kind=note" data-side-only="tech">+ 새 노트</a>
+      <a class="button primary" href="/posts/new?kind=travel" data-side-only="life" hidden>+ 새 여행</a>
     </div>
 
     <div class="list-layout">

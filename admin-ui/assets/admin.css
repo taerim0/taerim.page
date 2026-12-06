@@ -203,6 +203,15 @@ a { color: inherit; }
 .tag-cloud { display: flex; flex-wrap: wrap; gap: 8px; }
 .tag-chip { display: inline-flex; align-items: center; gap: 6px; padding: 4px 6px 4px 10px; border: 1px solid var(--accent); border-radius: 999px; color: var(--accent); text-decoration: none; }
 .tag-chip:hover { background: var(--accent-soft); }
+/* 설계 28 (시안 3-A): 태그 화면 Tech | Life 두 열, 안 쓰인 태그는 흐리게 + 쪽 옮기기 버튼 */
+.tag-sides { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; align-items: start; }
+@media (max-width: 760px) { .tag-sides { grid-template-columns: 1fr; } }
+.tag-side { padding: 14px 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); }
+.tag-side-title { margin: 0 0 10px; font-size: 1em; }
+.tag-chip.unused { border-style: dashed; opacity: .6; }
+.tag-chip-wrap { display: inline-flex; align-items: center; gap: 6px; }
+.tag-move { padding: 1px 8px; border: 1px solid var(--line); border-radius: 6px; background: none; color: var(--muted); font: inherit; font-size: .78em; cursor: pointer; }
+.tag-move:hover { border-color: var(--accent); color: var(--accent); }
 .tag-count { min-width: 1.6em; padding: 0 6px; border-radius: 999px; background: var(--accent-soft); font-size: .85em; text-align: center; font-variant-numeric: tabular-nums; }
 
 /* ── 확인 팝업 (ui.js confirmDialog) ─────────────────── */
@@ -461,6 +470,11 @@ a.pill:hover { text-decoration: underline; }
 /* ── 관리자 메인 = 글 목록 (index.html, 설계 16-11 · 시안 M-6) ── */
 .admin-list-body { background: var(--bg); }
 .list-page { max-width: 1360px; padding: 28px 24px 40px; }
+/* 설계 28 (시안 1-C): 글 목록 맨 위 Tech / Life 탭 — 밑줄 탭, 고른 탭은 초록 */
+.side-tabs { display: flex; gap: 4px; margin-bottom: 14px; border-bottom: 1px solid var(--line); }
+.side-tabs button { padding: 8px 16px; border: 0; border-bottom: 2px solid transparent; margin-bottom: -1px; background: none; color: var(--muted); font: inherit; font-weight: 600; cursor: pointer; }
+.side-tabs button:hover { color: var(--text); }
+.side-tabs button[aria-selected="true"] { border-bottom-color: var(--accent); color: var(--accent); }
 .list-toolbar { display: flex; flex-wrap: wrap; gap: 10px 12px; align-items: center; margin-bottom: 14px; }
 .list-title { margin: 0 4px 0 0; font-size: 1.6em; }
 .toolbar-gap { flex: 1; }
@@ -628,8 +642,14 @@ span.tag-caret { cursor: default; }
 
 /* ── 글 종류 (설계 17): 노트 표시, 글 정보 팝업의 종류 고르기 ── */
 .pill.note { border-color: var(--accent-line); background: var(--accent-soft); color: var(--accent); }
-.kind-choice { display: flex; flex-wrap: wrap; gap: 8px 20px; }
+/* 설계 28: 종류를 Tech / Life로 묶음 — 왼쪽 작은 쪽 이름, 오른쪽 라디오들 */
+.kind-choice { display: grid; grid-template-columns: auto 1fr; gap: 8px 16px; align-items: center; }
+.kind-side { color: var(--muted); font-size: .8em; font-weight: 600; }
+.kind-options { display: flex; flex-wrap: wrap; gap: 8px 20px; }
 .kind-choice label { display: inline-flex; gap: 6px; align-items: center; cursor: pointer; }
+.kind-choice label:has(input:disabled) { opacity: .45; cursor: not-allowed; }
+.kind-side-note { margin: 8px 0 0; color: var(--warn, #b45309); font-size: .85em; }
+.tag-side-label { font-size: .8em; font-weight: 400; }
 .kind-help { margin: 6px 0 0; font-size: .85em; }
 
 /* ── 프로젝트 목록 (글 목록 틀) · 프로젝트 편집 정보 창 (설계 18, 22, 23) ── */

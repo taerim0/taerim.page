@@ -42,8 +42,17 @@
     </section>
 
     <p id="summary" class="muted">불러오는 중…</p>
-    <!-- 태그 칩: 누르면 그 태그로 거른 글 목록으로 -->
-    <div id="tag-cloud" class="tag-cloud" aria-live="polite"></div>
+    <!-- 설계 28 (시안 3-A): Tech | Life 두 열. 태그 칩은 누르면 그 쪽 글 목록을 그 태그로 거름 -->
+    <div class="tag-sides" aria-live="polite">
+      <section class="tag-side" aria-labelledby="side-tech-title">
+        <h2 id="side-tech-title" class="tag-side-title">Tech <span class="seg-count" data-side-count="tech"></span></h2>
+        <div id="tag-cloud-tech" class="tag-cloud"></div>
+      </section>
+      <section class="tag-side" aria-labelledby="side-life-title">
+        <h2 id="side-life-title" class="tag-side-title">Life <span class="seg-count" data-side-count="life"></span></h2>
+        <div id="tag-cloud-life" class="tag-cloud"></div>
+      </section>
+    </div>
   </main>
 </body>
 </html>

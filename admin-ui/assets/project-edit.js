@@ -373,7 +373,8 @@ async function load() {
     ]);
     if (project && project.deletedAt !== null) throw new ApiError(409, "conflict", "휴지통에 있는 프로젝트예요. 목록의 [휴지통]에서 먼저 되살려 주세요");
     projects = list;
-    const tagNodes = /** @type {{ name: string, count: number }[]} */ (nodes);
+    // 프로젝트는 Tech 쪽: 제안·자동완성에 Tech 태그만 (설계 28, Life 태그는 저장 때 거절됨)
+    const tagNodes = /** @type {{ name: string, count: number, side: "tech" | "life" }[]} */ (nodes).filter((node) => node.side !== "life");
     $("tag-options").replaceChildren(...tagNodes.map((node) => el("option", { value: node.name })));
     postTagCounts = new Map(tagNodes.map((node) => [node.name, node.count]));
     fill(project);

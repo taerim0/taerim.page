@@ -6,6 +6,8 @@
  * - 오른쪽 상세(넓은 화면): 줄을 누르면 고르기, 두 번 누르거나 Enter면 편집. ↑↓로 줄 옮기기
  *   좁은 화면(1000px 미만)은 상세 없이 줄을 누르면 바로 편집
  * - 조건·고른 글은 주소(?status=…&q=…&page=…&id=…)에 → 새로고침·뒤로 가기 그대로
+ * - 설계 28 (시안 1-C): 맨 위 Tech / Life 탭 (?side=life, 없으면 Tech). 탭을 바꾸면 거르기는 처음으로.
+ *   Life 탭은 종류가 여행 하나라 종류 칸 없이 [+ 새 여행]만
  */
 import { ApiError, postsApi, translationsApi, viewsApi } from "./api.js";
 import { normalizeTag } from "./lib.js";
@@ -15,7 +17,13 @@ import { clearNotice, confirmDialog, el, formatDateTime, notify, setQuery, showF
 /** @typedef {import("./api.js").TranslationListItem} TranslationListItem */
 /** @typedef {"" | "draft" | "published" | "edited"} StatusFilter */
 /** @typedef {"" | "post" | "note"} KindFilter 종류 (설계 17) */
-/** 화면 상태 = 주소의 ?… @typedef {{ status: StatusFilter, kind: KindFilter, q: string, page: number, id: number | null }} ListState */
+/** @typedef {"tech" | "life"} Side 쪽 (설계 28) */
+/** 화면 상태 = 주소의 ?… @typedef {{ side: Side, status: StatusFilter, kind: KindFilter, q: string, page: number, id: number | null }} ListState */
+
+/** 공개 사이트에서 그 글의 주소 (설계 17·27) @param {{ id: number, kind?: string }} post */
+function entryPath(post) {
+  return `${post.kind === "note" ? "/notes" : post.kind === "travel" ? "/travel" : "/posts"}/${post.id}`;
+}
 
 /** 공개 사이트 주소 ([사이트에서 보기]) */
 const SITE_ORIGIN = "https://taerim.page";
@@ -28,9 +36,11 @@ function readState() {
   const status = params.get("status");
   const page = Number(params.get("page"));
   const id = Number(params.get("id"));
+  const side = params.get("side") === "life" ? "life" : "tech";
   return {
+    side,
     status: status === "draft" || status === "published" || status === "edited" ? status : "",
-    kind: params.get("kind") === "post" || params.get("kind") === "note" ? /** @type {KindFilter} */ (params.get("kind")) : "",
+    kind: side === "tech" && (params.get("kind") === "post" || params.get("kind") === "note") ? /** @type {KindFilter} */ (params.get("kind")) : "",
     q: params.get("q") ?? "",
     page: Number.isInteger(page) && page >= 1 ? page : 1,
     id: Number.isInteger(id) && id >= 1 ? id : null,
@@ -40,6 +50,7 @@ function readState() {
 /** @param {ListState} state @param {{ replace?: boolean }} [options] */
 function writeState(state, options = {}) {
   const params = new URLSearchParams();
+  if (state.side === "life") params.set("side", "life");
   if (state.status) params.set("status", state.status);
   if (state.kind) params.set("kind", state.kind);
   if (state.q.trim()) params.set("q", state.q.trim());
@@ -94,6 +105,7 @@ async function render() {
       postsApi.list({
         status: state.status === "draft" || state.status === "published" ? state.status : undefined,
         kind: state.kind || undefined,
+        side: state.side,
         edited: state.status === "edited" || undefined,
         q: q || undefined,
         tags,
@@ -102,7 +114,7 @@ async function render() {
       // 영어·조회·개수는 없어도 목록은 보이게
       translationsApi.list("en").catch(() => /** @type {TranslationListItem[]} */ ([])),
       viewsApi.get().catch(() => /** @type {Record<string, number>} */ ({})),
-      postsApi.counts().catch(() => null),
+      postsApi.counts(state.side).catch(() => null),
     ]);
     if (mine !== renderCount) return;
     clearNotice();
@@ -111,7 +123,13 @@ async function render() {
     viewsById = views;
     renderCounts(counts);
     summary.textContent =
-      page.total === 0 ? (state.status || state.q.trim() ? "조건에 맞는 글이 없어요." : "아직 글이 없어요. ‘+ 새 글’로 첫 글을 써 보세요.") : "";
+      page.total === 0
+        ? state.status || state.kind || state.q.trim()
+          ? "조건에 맞는 글이 없어요."
+          : state.side === "life"
+            ? "아직 여행 글이 없어요. ‘+ 새 여행’으로 첫 글을 써 보세요."
+            : "아직 글이 없어요. ‘+ 새 글’로 첫 글을 써 보세요."
+        : "";
     summary.hidden = page.total !== 0;
     // 고른 글: 주소의 id가 이 쪽에 있으면 그것, 아니면 첫 줄
     const selected = items.find((post) => post.id === state.id) ?? items[0] ?? null;
@@ -132,6 +150,12 @@ async function render() {
 
 /** @param {ListState} state */
 function renderFilters(state) {
+  for (const tab of document.querySelectorAll("[data-side]")) {
+    tab.setAttribute("aria-selected", String(/** @type {HTMLElement} */ (tab).dataset.side === state.side));
+  }
+  for (const part of document.querySelectorAll("[data-side-only]")) {
+    /** @type {HTMLElement} */ (part).hidden = /** @type {HTMLElement} */ (part).dataset.sideOnly !== state.side;
+  }
   for (const button of document.querySelectorAll("[data-status]")) {
     button.setAttribute("aria-pressed", String(/** @type {HTMLElement} */ (button).dataset.status === state.status));
   }
@@ -141,10 +165,10 @@ function renderFilters(state) {
   if (document.activeElement !== search) search.value = state.q;
 }
 
-/** @param {import("../../src/posts/types.ts").PostCounts | null} counts */
+/** @param {import("../../src/posts/types.ts").SideCounts | null} counts */
 function renderCounts(counts) {
   for (const slot of document.querySelectorAll("[data-count]")) {
-    const key = /** @type {keyof import("../../src/posts/types.ts").PostCounts} */ (/** @type {HTMLElement} */ (slot).dataset.count);
+    const key = /** @type {keyof import("../../src/posts/types.ts").SideCounts} */ (/** @type {HTMLElement} */ (slot).dataset.count);
     slot.textContent = counts ? String(counts[key]) : "";
   }
 }
@@ -226,7 +250,7 @@ function renderDetail(post) {
       el("dt", {}, "태그"),
       el("dd", { class: "detail-tags" }, post.tags.length > 0 ? post.tags.map((tag) => `#${tag}`).join(" ") : "—"),
       el("dt", {}, "주소"),
-      el("dd", {}, published ? `/posts/${post.id}` : "공개 전"),
+      el("dd", {}, published ? entryPath(post) : "공개 전"),
     ),
     el(
       "div",
@@ -234,7 +258,8 @@ function renderDetail(post) {
       el("a", { class: "button primary", href: `/posts/edit/${post.id}` }, "편집"),
       applyButton,
       el("a", { class: "button", href: `/posts/translate/${post.id}/en` }, "영어 번역"),
-      published ? el("a", { class: "button", href: `${SITE_ORIGIN}/posts/${post.id}`, target: "_blank", rel: "noopener" }, "사이트에서 보기 ↗") : "",
+      // 여행은 공개 페이지(3단계) 전까지 사이트에 없음 (설계 27-5)
+      published && post.kind !== "travel" ? el("a", { class: "button", href: `${SITE_ORIGIN}${entryPath(post)}`, target: "_blank", rel: "noopener" }, "사이트에서 보기 ↗") : "",
     ),
   );
   detail.hidden = false;
@@ -290,6 +315,13 @@ function select(id, options = {}) {
 
 // ── 이벤트 ──────────────────────────────────────────
 
+for (const tab of document.querySelectorAll("[data-side]")) {
+  tab.addEventListener("click", () => {
+    const side = /** @type {HTMLElement} */ (tab).dataset.side === "life" ? "life" : "tech";
+    // 설계 28-8: 탭을 바꾸면 상태·종류·찾기는 처음으로
+    update({ side, status: "", kind: "", q: "" });
+  });
+}
 for (const button of document.querySelectorAll("[data-kind]")) {
   button.addEventListener("click", () => {
     const value = /** @type {HTMLElement} */ (button).dataset.kind;

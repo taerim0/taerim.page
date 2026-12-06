@@ -35,7 +35,8 @@
  * 목록 조건
  * @typedef {object} ListQuery
  * @property {PostStatus} [status]
- * @property {"post" | "note"} [kind] 종류만 (설계 17)
+ * @property {"post" | "note" | "travel"} [kind] 종류만 (설계 17·27)
+ * @property {"tech" | "life"} [side] 그 쪽 종류만 (설계 28)
  * @property {boolean} [trash]
  * @property {string[]} [tags] 모두 가진 글만 (AND)
  * @property {boolean} [edited] 반영 안 한 수정본이 있는 글만 (설계 16-11)
@@ -122,6 +123,7 @@ function toSearch(query) {
   const params = new URLSearchParams();
   if (query.status) params.set("status", query.status);
   if (query.kind) params.set("kind", query.kind);
+  if (query.side) params.set("side", query.side);
   if (query.trash) params.set("trash", "true");
   for (const tag of query.tags ?? []) params.append("tag", tag);
   if (query.edited) params.set("edited", "true");
@@ -136,13 +138,16 @@ function toSearch(query) {
 export const postsApi = {
   /** @param {ListQuery} [query] @returns {Promise<PostPage>} */
   list: (query = {}) => request("GET", `/posts${toSearch(query)}`),
-  /** 상태별 글 수 (설계 16-11) @returns {Promise<import("../../src/posts/types.ts").PostCounts>} */
-  counts: () => request("GET", "/posts/counts"),
+  /**
+   * 상태별 글 수 (설계 16-11). side면 그 쪽 안의 수 + 탭 숫자 tech·life (설계 28)
+   * @param {"tech" | "life"} [side] @returns {Promise<import("../../src/posts/types.ts").SideCounts>}
+   */
+  counts: (side) => request("GET", `/posts/counts${side ? `?side=${side}` : ""}`),
   /** @param {number} id @returns {Promise<PostForEdit>} */
   get: (id) => request("GET", `/posts/${id}`),
   /** @param {Partial<NewPostInput>} input @returns {Promise<Post>} */
   create: (input) => request("POST", "/posts", input),
-  /** 종류 바꾸기 (설계 17): 바로 바뀜 @param {number} id @param {"post" | "note"} kind @returns {Promise<Post>} */
+  /** 종류 바꾸기 (설계 17·27): 바로 바뀜 @param {number} id @param {"post" | "note" | "travel"} kind @returns {Promise<Post>} */
   setKind: (id, kind) => request("PUT", `/posts/${id}/kind`, { kind }),
   /** 보낸 칸만 바뀐다 @param {number} id @param {PostPatch} patch @returns {Promise<SaveResult>} */
   save: (id, patch) => request("PATCH", `/posts/${id}`, patch),
@@ -176,9 +181,16 @@ export const listTags = () => request("GET", "/tags");
 /**
  * 태그의 부모 정하기 (블로그 전체에 적용, 설계 14). 순환이면 ApiError(conflict)
  * @param {string} name @param {string | null} parent
+ * @param {"tech" | "life"} [side] 두 태그 모두 새로 생길 때 그 쪽으로 (설계 28)
  * @returns {Promise<TagNode[]>} 바뀐 뒤 전체 태그
  */
-export const setTagParent = (name, parent) => request("PUT", `/tags/${encodeURIComponent(name)}/parent`, { parent });
+export const setTagParent = (name, parent, side) => request("PUT", `/tags/${encodeURIComponent(name)}/parent`, side ? { parent, side } : { parent });
+
+/**
+ * 태그의 쪽 옮기기 (설계 28-3). 안 쓰였고 부모·자식이 없는 태그만, 아니면 409
+ * @param {string} name @param {"tech" | "life"} side @returns {Promise<TagNode[]>}
+ */
+export const setTagSide = (name, side) => request("PUT", `/tags/${encodeURIComponent(name)}/side`, { side });
 
 /** @returns {Promise<Limits>} */
 export const getLimits = () => request("GET", "/limits");

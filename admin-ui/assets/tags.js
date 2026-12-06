@@ -6,19 +6,24 @@
  * - 정렬·찾기 조건은 주소(?sort=count&q=…)에 담아 새로고침해도 그대로. 칠 때마다 기록이 쌓이지 않게 replaceState
  * - 상하관계 (설계 14): 이름순·찾기 없음이면 트리(깊이만큼 들여쓰기), 개수는 하위 태그 글까지(total).
  *   상하관계 바꾸기는 글 편집 화면의 태그 칩에서
+ * - 설계 28 (시안 3-A): Tech | Life 두 열 (좁은 화면은 위아래). 찾기·정렬은 두 열 모두에.
+ *   어디에도 안 쓰인 태그도 흐리게 보이고, 그중 부모·자식이 없는 태그(movable)엔 [Life로 →]·[← Tech로] — 확인 없이 바로
  */
-import { ApiError, listTags } from "./api.js";
+import { ApiError, listTags, setTagSide } from "./api.js";
 import { normalizeTag } from "./lib.js";
 import { el, notify } from "./ui.js";
 
 /** @typedef {import("./api.js").TagNode} TagCount */
 /** @typedef {{ sort: "name" | "count", query: string }} TagsState */
 
-const cloud = /** @type {HTMLElement} */ (document.getElementById("tag-cloud"));
+const clouds = {
+  tech: /** @type {HTMLElement} */ (document.getElementById("tag-cloud-tech")),
+  life: /** @type {HTMLElement} */ (document.getElementById("tag-cloud-life")),
+};
 const summary = /** @type {HTMLElement} */ (document.getElementById("summary"));
 const search = /** @type {HTMLInputElement} */ (document.getElementById("tag-search"));
 
-/** 서버에서 받은 태그 (트리 순, 글이 있는 것만) */
+/** 서버에서 받은 태그 (트리 순, 안 쓰인 것도 — 쪽 옮기기 때문에, 설계 28) */
 let allTags = /** @type {TagCount[]} */ ([]);
 
 /** 태그 → 부모 (깊이 계산용) */
@@ -74,19 +79,38 @@ function render() {
   }
 
   const shown = sortTags(filterTags(allTags, state.query), state.sort);
-  const chip = (/** @type {TagCount} */ tag) =>
-    el(
+  /** 글 목록을 그 태그로 거른 주소 (Life 태그는 Life 탭) @param {TagCount} tag */
+  const listHref = (tag) => `/?${tag.side === "life" ? "side=life&" : ""}q=${encodeURIComponent(`#${tag.name}`)}`;
+  const chip = (/** @type {TagCount} */ tag) => {
+    const link = el(
       "a",
-      { class: "tag-chip", href: `/?tag=${encodeURIComponent(tag.name)}`, title: `#${tag.name} 글 보기 (하위 태그 글 포함)` },
+      { class: `tag-chip${tag.total === 0 ? " unused" : ""}`, href: listHref(tag), title: tag.total === 0 ? `#${tag.name} — 글에 안 쓰임` : `#${tag.name} 글 보기 (하위 태그 글 포함)` },
       `#${tag.name}`,
       el("span", { class: "tag-count" }, tag.total),
     );
+    if (!tag.movable) return link;
+    const to = tag.side === "tech" ? "life" : "tech";
+    const move = el(
+      "button",
+      { type: "button", class: "tag-move", title: "어디에도 안 쓰인 태그라 옮길 수 있어요", onClick: () => void moveTag(tag.name, to) },
+      to === "life" ? "Life로 →" : "← Tech로",
+    );
+    return el("span", { class: "tag-chip-wrap" }, link, move);
+  };
   // 이름순이고 찾는 글자가 없으면 트리로 (서버가 트리 순으로 줌 → 깊이만큼 들여쓰기)
   const asTree = state.sort === "name" && !state.query;
-  cloud.className = asTree ? "tag-tree" : "tag-cloud";
-  cloud.replaceChildren(
-    ...shown.map((tag) => (asTree ? el("div", { style: `padding-left:${depthOf(tag) * 1.5}em` }, chip(tag)) : chip(tag))),
-  );
+  for (const side of /** @type {const} */ (["tech", "life"])) {
+    const mine = shown.filter((tag) => tag.side === side);
+    const cloud = clouds[side];
+    cloud.className = asTree ? "tag-tree" : "tag-cloud";
+    cloud.replaceChildren(
+      ...(mine.length > 0
+        ? mine.map((tag) => (asTree ? el("div", { style: `padding-left:${depthOf(tag) * 1.5}em` }, chip(tag)) : chip(tag)))
+        : [el("p", { class: "muted" }, state.query ? "맞는 태그가 없어요" : side === "life" ? "아직 Life 태그가 없어요. 여행 글에 태그를 붙이면 생겨요." : "아직 태그가 없어요")]),
+    );
+    const count = document.querySelector(`[data-side-count="${side}"]`);
+    if (count) count.textContent = String(allTags.filter((tag) => tag.side === side).length);
+  }
 
   summary.textContent =
     allTags.length === 0
@@ -102,13 +126,26 @@ async function load() {
   try {
     const nodes = await listTags();
     parents = new Map(nodes.map((node) => [node.name, node.parent]));
-    allTags = nodes.filter((node) => node.total > 0);
+    allTags = nodes;
   } catch (error) {
     summary.textContent = "";
     notify(error instanceof ApiError ? error.message : "태그를 불러오지 못했어요");
     return;
   }
   render();
+}
+
+/** 쪽 옮기기 (설계 28-3): 바로 바꾸고 다시 그림 @param {string} name @param {"tech" | "life"} side */
+async function moveTag(name, side) {
+  try {
+    const nodes = await setTagSide(name, side);
+    parents = new Map(nodes.map((node) => [node.name, node.parent]));
+    allTags = nodes;
+    render();
+    notify(`#${name}을(를) ${side === "life" ? "Life" : "Tech"}로 옮겼어요`, "info");
+  } catch (error) {
+    notify(error instanceof ApiError ? error.message : "태그를 옮기지 못했어요");
+  }
 }
 
 // ── 이벤트 ──────────────────────────────────────────

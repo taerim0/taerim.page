@@ -34,7 +34,7 @@ import { createMathRenderer } from "../src/markdown/katex.ts";
 import { embedUrls, setEmbedResolver, setMathRenderer } from "../src/markdown/index.ts";
 import type { EmbedView } from "../src/markdown/index.ts";
 import { copyKatex } from "./copy-katex.ts";
-import { buildSite, kindRedirects, shownOnSite } from "../src/site/build.ts";
+import { buildSite, kindRedirects } from "../src/site/build.ts";
 import { D1ActivityRepository } from "../src/activities/activities.ts";
 import { D1ProjectRepository } from "../src/projects/projects.ts";
 import type { ProjectRepository } from "../src/projects/projects.ts";
@@ -236,8 +236,8 @@ async function main(): Promise<void> {
   setMathRenderer(createMathRenderer());
   const source = process.argv.includes("--remote") ? await openRemote() : await openLocal();
   try {
-    // 설계 27-5: 여행은 3단계(공개 페이지) 전까지 빼서 이미지·번역·옛 주소 옮기기에도 안 나가게
-    const posts = (await source.posts.listPublished()).filter(shownOnSite);
+    // 설계 29: 여행·일상도 나감 (어느 페이지에 넣을지는 buildSite가 정함)
+    const posts = await source.posts.listPublished();
     const shownIds = new Set(posts.map((post) => post.id));
     // 번역 언어마다 공개된 번역본 (공개된 한글 글의 것만 쓰는 건 buildSite가 거름)
     const translations: PublishedTranslation[] = [];

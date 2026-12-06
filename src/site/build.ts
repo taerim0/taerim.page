@@ -27,9 +27,9 @@ import { computeStats } from "./stats.ts";
 import type { SiteStats } from "./stats.ts";
 import type { SearchBodies, SearchIndex, SearchItem } from "./search.ts";
 import type { ArchiveActivity } from "./archive.ts";
-import { ARCHIVE_PATH, activityAnchor, entryPath, NOTES_PATH, pagePath, projectPath, PROJECTS_PATH, scopedTagPath, postPath, POSTS_PATH, SEARCH_BODY_PATH, SEARCH_INDEX_PATH, SEARCH_PATH, STATS_PATH, tagPath, TAGS_PATH } from "./paths.ts";
-import { absoluteUrl, archivePage, hasProjectDetail, HOME_PROJECT_COUNT, projectPage, projectsPage, searchPage, tagAllPage, TAG_ALL_POST_COUNT, statsPage, HOME_ACTIVITY_COUNT, HOME_NOTE_COUNT, HOME_POST_COUNT, homePage, listPage, notesPage, notFoundPage, postPage, tagsPage, untranslatedPostPage } from "./templates.ts";
-import type { Html, ListBrowse, PostCardData, SiteConfig, TagNav } from "./templates.ts";
+import { ARCHIVE_PATH, activityAnchor, DAILY_PATH, entryPath, NOTES_PATH, TRAVEL_PATH, pagePath, projectPath, PROJECTS_PATH, scopedTagPath, postPath, POSTS_PATH, SEARCH_BODY_PATH, SEARCH_INDEX_PATH, SEARCH_PATH, STATS_PATH, tagPath, TAGS_PATH } from "./paths.ts";
+import { absoluteUrl, archivePage, hasProjectDetail, HOME_PROJECT_COUNT, projectPage, projectsPage, searchPage, tagAllPage, TAG_ALL_POST_COUNT, statsPage, HOME_ACTIVITY_COUNT, HOME_LIFE_COUNT, HOME_NOTE_COUNT, HOME_POST_COUNT, homePage, isLifeKind, lifeListPage, lifePostPage, listPage, notesPage, notFoundPage, postPage, tagsPage, untranslatedPostPage } from "./templates.ts";
+import type { Html, LifeKind, ListBrowse, PostCardData, SiteConfig, TagNav } from "./templates.ts";
 
 /** 목록 한 페이지의 글 수 (관리자 목록과 같은 10개) */
 export const SITE_PAGE_SIZE = 10;
@@ -89,13 +89,15 @@ export async function buildSite({ site: baseSite, settings, activities = [], pro
   const tree = new TagTree(tagParents);
   // 글의 태그 = 직접 고른 태그 + 상위 태그 (트리 순). 이후 목록·태그 페이지·개수·RSS가 모두 이걸로 → #개발 목록에 #react 글도
   const published = posts
-    .filter(shownOnSite)
     .filter((post) => post.status === "published" && post.deletedAt === null && post.publishedAt !== null)
     .map((post) => ({ ...post, tags: tree.withAncestors(post.tags) }))
     .sort(byNewest);
   // 설계 17: 글(다른 사람이 읽는 글) / 노트(공부 정리). 홈·/posts·RSS는 글만, /notes는 노트만, 태그·아카이브·검색은 둘 다
   const publishedPosts = published.filter((post) => kindOf(post) === "post");
   const publishedNotes = published.filter((post) => kindOf(post) === "note");
+  // 설계 29·30: 검색·RSS·통계·프로젝트 관련 글·홈 위 구역은 Tech만, 여행·일상은 자기 페이지·홈 아래 구역·아카이브·태그 모음에
+  const publishedTech = published.filter(isTechPost);
+  const publishedLife = new Map(LIFE_KINDS.map((kind) => [kind, published.filter((post) => kindOf(post) === kind)]));
   const files = new Map<string, string>();
   /** 검색 엔진에 넣지 않는 페이지 (sitemap에서 뺌) */
   const noindex = new Set<string>([NOT_FOUND_PATH]);
@@ -122,8 +124,13 @@ export async function buildSite({ site: baseSite, settings, activities = [], pro
   const noteTags = countTags(publishedNotes);
   const projectTags = countTags(shownProjects);
   const allTags = mergeTagCounts([postTags, noteTags, projectTags]);
+  // 여행·일상 갈래별 태그 수 (설계 29-3)
+  const lifeTags = new Map(LIFE_KINDS.map((kind) => [kind, countTags(publishedLife.get(kind)!)]));
+  /** Life 태그 전체 (설계 30: 홈 Life 태그 카드·태그 모음 Life 열) */
+  const allLifeTags = mergeTagCounts([...lifeTags.values()]);
   // 설계 20-2: 항목의 태그 순서 = 많이 쓰인 순(글 + 노트 + 프로젝트), 같으면 이름순. 카드·줄·페이지·RSS가 모두 이 순서
-  const usage = new Map(allTags.map((tag) => [tag.name, tag.count]));
+  // Life 태그도 순서를 정하도록 함께 셈 (태그 이름은 두 쪽 합쳐 하나라 겹치지 않음)
+  const usage = new Map(mergeTagCounts([allTags, ...lifeTags.values()]).map((tag) => [tag.name, tag.count]));
   const byUsage = (a: string, b: string) => (usage.get(b) ?? 0) - (usage.get(a) ?? 0) || compareTagNames(a, b);
   for (const item of [...published, ...shownProjects]) item.tags = [...item.tags].sort(byUsage);
   /** 태그 페이지 위아래 길잡이: 하위 태그는 그 갈래에 있는 것만 */
@@ -141,6 +148,8 @@ export async function buildSite({ site: baseSite, settings, activities = [], pro
   const sortedActivities = [...activities].sort(byNewestActivity);
   /** 노트 탭 왼쪽 카드 (설계 19): 노트만 셈, 해마다 카드 없음 */
   const notesBrowse: ListBrowse = { scope: "notes", total: publishedNotes.length, tags: noteTags, years: [] };
+  /** 여행·일상 왼쪽 카드 (설계 29-3): 그 종류만 셈, 해마다 카드 없음 */
+  const lifeBrowse = (kind: LifeKind): ListBrowse => ({ scope: kind, total: publishedLife.get(kind)!.length, tags: lifeTags.get(kind)!, years: [] });
 
   for (const locale of LOCALES) {
     const localized: LocalizedPost[] = published.map((post) => ({ post, translation: byLocale.get(locale)?.get(post.id) }));
@@ -152,11 +161,20 @@ export async function buildSite({ site: baseSite, settings, activities = [], pro
     const archiveActivities = sortedActivities.map((activity) => localizeActivity(activity, locale, imageSizes));
     await add(
       localizedPath(locale, "/"),
-      homePage({ site, locale, profile, posts: cardsOf(publishedPosts.slice(0, HOME_POST_COUNT)), tags: allTags, tree, imageSizes, activities: archiveActivities.slice(0, HOME_ACTIVITY_COUNT), notes: cardsOf(publishedNotes.slice(0, HOME_NOTE_COUNT)), projects: shownProjects.slice(0, HOME_PROJECT_COUNT) }),
+      homePage({ site, locale, profile, posts: cardsOf(publishedPosts.slice(0, HOME_POST_COUNT)), tags: allTags, tree, imageSizes, activities: archiveActivities.slice(0, HOME_ACTIVITY_COUNT), notes: cardsOf(publishedNotes.slice(0, HOME_NOTE_COUNT)), projects: shownProjects.slice(0, HOME_PROJECT_COUNT), life: { posts: cardsOf(published.filter((post) => !isTechPost(post)).slice(0, HOME_LIFE_COUNT)), tags: allLifeTags } }),
     );
     // 아카이브 (설계 15-5): 글 + 활동을 연 → 월로
     await add(localizedPath(locale, ARCHIVE_PATH), archivePage({ site, locale, years: groupArchive(cardsOf(published), archiveActivities, shownProjects) }));
     for (const [path, page] of listPages(site, locale, cardsOf(publishedPosts), POSTS_PATH, imageSizes, undefined, undefined, browse)) await add(path, page);
+    // 여행·일상 목록과 태그 페이지 (설계 29-3·29-5): 큰 가로 카드, 10개씩
+    for (const kind of LIFE_KINDS) {
+      const list = publishedLife.get(kind)!;
+      for (const [path, page] of lifePages(site, locale, kind, cardsOf(list), LIFE_PATHS[kind], imageSizes, lifeBrowse(kind))) await add(path, page);
+      for (const { name } of lifeTags.get(kind)!) {
+        const tagged = list.filter((post) => post.tags.includes(name));
+        for (const [path, page] of lifePages(site, locale, kind, cardsOf(tagged), scopedTagPath(kind, name), imageSizes, lifeBrowse(kind), name, navOf(name, lifeTags.get(kind)!))) await add(path, page);
+      }
+    }
     // 노트 목록 (설계 17): 한 줄씩, 한 페이지
     await add(localizedPath(locale, NOTES_PATH), notesPage({ site, locale, notes: cardsOf(publishedNotes), browse: notesBrowse }));
     // 프로젝트 (설계 18): 카드 목록
@@ -165,7 +183,7 @@ export async function buildSite({ site: baseSite, settings, activities = [], pro
     for (const project of shownProjects.filter(hasProjectDetail)) {
       const path = localizedPath(locale, projectPath(project.id));
       const { html: bodyHtml, toc } = renderDocument(project.body, { imageSizes });
-      const related = published.filter((post) => post.tags.some((tag) => project.tags.includes(tag))).slice(0, RELATED_COUNT);
+      const related = publishedTech.filter((post) => post.tags.some((tag) => project.tags.includes(tag))).slice(0, RELATED_COUNT);
       await add(path, projectPage({ site, locale, project, bodyHtml, toc, related: cardsOf(related), imageSizes }));
       if (locale === SOURCE_LOCALE) lastmod.set(path, project.updatedAt);
       else noindex.add(path);
@@ -183,13 +201,13 @@ export async function buildSite({ site: baseSite, settings, activities = [], pro
       if (locale === SOURCE_LOCALE) {
         const { html, toc } = renderDocument(post.body, { imageSizes });
         bodyHtmlOf.set(post.id, html);
-        await add(path, postPage({ site, post, bodyHtml: html, toc, alternates: localesOf(post.id), neighbors, views: views?.get(post.id) }));
+        await add(path, (isLifeKind(post.kind) ? lifePostPage : postPage)({ site, post, bodyHtml: html, toc, alternates: localesOf(post.id), neighbors, views: views?.get(post.id) }));
         lastmod.set(path, post.updatedAt);
       } else if (translation) {
         const { html, toc } = renderDocument(translation.body, { imageSizes, locale });
         const translated = { ...post, title: translation.title, summary: translation.summary };
         bodyHtmlOf.set(post.id, html);
-        await add(path, postPage({ site, locale, post: translated, bodyHtml: html, toc, alternates: localesOf(post.id), neighbors, views: views?.get(post.id) }));
+        await add(path, (isLifeKind(post.kind) ? lifePostPage : postPage)({ site, locale, post: translated, bodyHtml: html, toc, alternates: localesOf(post.id), neighbors, views: views?.get(post.id) }));
         lastmod.set(path, translation.updatedAt);
       } else {
         const { html } = renderDocument(post.body, { imageSizes });
@@ -200,7 +218,7 @@ export async function buildSite({ site: baseSite, settings, activities = [], pro
     }
 
     // 태그 모음 + 태그 페이지 (태그 이름은 번역하지 않음, 설계 19)
-    await add(localizedPath(locale, TAGS_PATH), tagsPage({ site, locale, tags: allTags, tree }));
+    await add(localizedPath(locale, TAGS_PATH), tagsPage({ site, locale, tags: allTags, lifeTags: allLifeTags, tree }));
     // 모두 보기 /tags/{태그}: 글(최신 몇 개) → 노트 → 프로젝트
     for (const { name } of allTags) {
       const taggedPosts = publishedPosts.filter((post) => post.tags.includes(name));
@@ -217,6 +235,17 @@ export async function buildSite({ site: baseSite, settings, activities = [], pro
           projects: shownProjects.filter((project) => project.tags.includes(name)),
           imageSizes,
         }),
+      );
+    }
+    // Life 태그 모아 보기 (설계 30-4): 여행 → 일상
+    for (const { name } of allLifeTags) {
+      const part = (kind: LifeKind) => {
+        const tagged = publishedLife.get(kind)!.filter((post) => post.tags.includes(name));
+        return { posts: cardsOf(tagged.slice(0, TAG_ALL_POST_COUNT)), total: tagged.length };
+      };
+      await add(
+        localizedPath(locale, tagPath(name)),
+        tagAllPage({ site, locale, tag: name, tagNav: navOf(name, allLifeTags), posts: [], postTotal: 0, notes: [], projects: [], life: { travel: part("travel"), daily: part("daily") }, imageSizes }),
       );
     }
     // 탭 안 태그 페이지: 글 /posts/tags/… (10개씩) · 노트 /notes/tags/… · 프로젝트 /projects/tags/…
@@ -240,7 +269,7 @@ export async function buildSite({ site: baseSite, settings, activities = [], pro
       notes: publishedNotes,
       activities,
       projects: shownProjects,
-      translatedIds: new Set(translations.filter((t) => published.some((p) => p.id === t.postId)).map((t) => t.postId)),
+      translatedIds: new Set(translations.filter((t) => publishedTech.some((p) => p.id === t.postId)).map((t) => t.postId)),
       bodyTexts: koreanTexts,
       // 프로젝트 상세 본문 글자 (설계 24): 상세 페이지와 같은 렌더 → HTML 걷어냄
       projectTexts: new Map(shownProjects.map((project) => [project.id, htmlToText(renderDocument(project.body, { imageSizes }).html, Number.POSITIVE_INFINITY)])),
@@ -253,7 +282,7 @@ export async function buildSite({ site: baseSite, settings, activities = [], pro
 
     // 검색 (설계 15-7): 페이지 + 검색 파일 둘 (제목·태그·요약 / 본문)
     await add(localizedPath(locale, SEARCH_PATH), searchPage({ site, locale }));
-    const search = searchFiles(locale, cardsOf(published), bodyHtmlOf, archiveActivities, shownProjects);
+    const search = searchFiles(locale, cardsOf(publishedTech), bodyHtmlOf, archiveActivities, shownProjects);
     files.set(localizedPath(locale, SEARCH_INDEX_PATH), JSON.stringify(search.index));
     files.set(localizedPath(locale, SEARCH_BODY_PATH), JSON.stringify(search.bodies));
 
@@ -373,9 +402,35 @@ export function kindRedirects(posts: readonly Post[]): string[] {
   return lines;
 }
 
-/** 공개 사이트에 나가는 종류인지 (설계 27-5: 여행은 3단계 공개 페이지 전까지 빌드에서 뺌) */
-export function shownOnSite(post: { kind?: Post["kind"] }): boolean {
-  return kindOf(post) !== "travel";
+/** Life 종류와 목록 주소 (설계 29) */
+const LIFE_KINDS: readonly LifeKind[] = ["travel", "daily"];
+const LIFE_PATHS: Readonly<Record<LifeKind, string>> = { travel: TRAVEL_PATH, daily: DAILY_PATH };
+
+/**
+ * Tech 쪽 글(글·노트)인지. 설계 29·30: 검색·RSS·통계·프로젝트 관련 글은 Tech만 (검색은 사용자 "일단 검색에서 제외"),
+ * 홈은 Tech·Life 구역을 따로, 아카이브·태그 모음은 둘 다
+ */
+export function isTechPost(post: { kind?: Post["kind"] }): boolean {
+  return !isLifeKind(kindOf(post));
+}
+
+/** 여행·일상 목록을 10개씩 끊어 페이지들을 만든다. 글이 없어도 1페이지는 만든다 */
+function* lifePages(
+  site: SiteConfig,
+  locale: Locale,
+  kind: LifeKind,
+  cards: PostCardData[],
+  listPath: string,
+  imageSizes: ReadonlyMap<string, ImageSize>,
+  browse: ListBrowse,
+  tag?: string,
+  tagNav?: TagNav,
+): Generator<[string, Html]> {
+  const totalPages = Math.ceil(cards.length / SITE_PAGE_SIZE);
+  for (let page = 1; page <= Math.max(totalPages, 1); page++) {
+    const items = cards.slice((page - 1) * SITE_PAGE_SIZE, page * SITE_PAGE_SIZE);
+    yield [localizedPath(locale, pagePath(listPath, page)), lifeListPage({ site, locale, kind, posts: items, pagination: { page, totalPages, listPath }, tag, tagNav, imageSizes, browse })];
+  }
 }
 
 /** 목록을 10개씩 끊어 페이지들을 만든다. 글이 없어도 1페이지는 만든다 ("아직 글이 없어요") */

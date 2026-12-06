@@ -23,7 +23,7 @@ import { formatDate, formatDay, SITE_SCRIPT, LOCALES, localizedPath, MESSAGES, S
 import type { Locale } from "./i18n.ts";
 import type { TagScope } from "./paths.ts";
 import type { ImageSize } from "./images.ts";
-import { activityAnchor, ARCHIVE_PATH, entryPath, NOTES_PATH, pagePath, projectPath, PROJECTS_PATH, SCOPE_PATHS, scopedTagPath, postPath, POSTS_PATH, SEARCH_BODY_PATH, SEARCH_INDEX_PATH, SEARCH_PATH, STATS_PATH, tagPath, TAGS_PATH } from "./paths.ts";
+import { activityAnchor, ARCHIVE_PATH, DAILY_PATH, entryPath, NOTES_PATH, TRAVEL_PATH, pagePath, projectPath, PROJECTS_PATH, SCOPE_PATHS, scopedTagPath, postPath, POSTS_PATH, SEARCH_BODY_PATH, SEARCH_INDEX_PATH, SEARCH_PATH, STATS_PATH, tagPath, TAGS_PATH } from "./paths.ts";
 
 export { formatDate } from "./i18n.ts";
 
@@ -93,7 +93,7 @@ interface LayoutProps {
   /** <body> class (홈 page-home, 글 page-post, 목록 page-list, 제목 + 카드 한 장 page-plain (설계 16-15), 없으면 page-basic) */
   bodyClass?: string;
   /** 머리 메뉴에서 지금 표시할 칸 (설계 16-1: 초록 밑줄) */
-  section?: "posts" | "notes" | "projects" | "archive" | "search" | "stats";
+  section?: "posts" | "notes" | "projects" | "travel" | "daily" | "archive" | "search" | "stats";
   /** 이 페이지에만 붙일 모듈 스크립트 (검색 페이지의 /assets/search.js) */
   moduleScript?: string;
   body: Html;
@@ -140,9 +140,16 @@ export function layout(props: LayoutProps): Html {
       <!-- 홈 버튼 (설계 16-16): 직접 그린 집 아이콘 + 굵은 사이트 이름, 희미한 테두리 -->
       <a class="site-name" href="${localizedPath(locale, "/")}"><svg class="home-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 11 12 4l8.5 7"></path><path d="M5.5 9.5V20h13V9.5"></path><path d="M10 20v-5.5h4V20"></path></svg>${site.name}</a>
       <nav class="site-nav">
-        ${navLink(localizedPath(locale, POSTS_PATH), m.navPosts, props.section === "posts")}
-        ${navLink(localizedPath(locale, NOTES_PATH), m.navNotes, props.section === "notes")}
-        ${navLink(localizedPath(locale, PROJECTS_PATH), m.navProjects, props.section === "projects")}
+        <!-- 상단바 B (설계 30-1): 라벨은 링크가 아니라 아래 떠 있는 상자를 열기만 -->
+        ${navGroup("tech", "Tech", props.section, [
+          ["posts", localizedPath(locale, POSTS_PATH), m.navPosts, m.navPostsDesc],
+          ["notes", localizedPath(locale, NOTES_PATH), m.navNotes, m.navNotesDesc],
+          ["projects", localizedPath(locale, PROJECTS_PATH), m.navProjects, null],
+        ])}
+        ${navGroup("life", "Life", props.section, [
+          ["travel", localizedPath(locale, TRAVEL_PATH), m.life.travel.nav, null],
+          ["daily", localizedPath(locale, DAILY_PATH), m.life.daily.nav, null],
+        ])}
         ${navLink(localizedPath(locale, ARCHIVE_PATH), m.navArchive, props.section === "archive")}
         ${navLink(localizedPath(locale, SEARCH_PATH), m.navSearch, props.section === "search")}
         ${navLink(localizedPath(locale, STATS_PATH), m.navStats, props.section === "stats")}
@@ -167,6 +174,23 @@ ${props.body}
 </body>
 </html>
 `;
+}
+
+/**
+ * 상단바 B의 한 갈래 (설계 30-1): 라벨 단추 + 아래 떠 있는 둥근 상자.
+ * 넓은 화면은 마우스를 올리면 CSS로 열림, 누르거나 Enter면 방문자 스크립트가 .open을 켜고 끔.
+ * 지금 칸이 이 갈래에 있으면 라벨에 초록 밑줄(is-current), 상자 안 그 칸은 aria-current
+ */
+function navGroup(id: string, label: string, section: LayoutProps["section"], items: readonly (readonly [NonNullable<LayoutProps["section"]>, string, string, string | null])[]): Html {
+  const current = items.some(([key]) => key === section);
+  return html`<div class="nav-group" data-nav-group>
+          <button class="nav-link nav-group-label${current ? " is-current" : ""}" type="button" aria-expanded="false">${label}<svg class="nav-caret" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 4.5 6 7.5 9 4.5" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"></path></svg></button>
+          <div class="nav-pop" data-group="${id}">
+            <ul class="nav-pop-list">${items.map(
+              ([key, href, text, desc]) => html`<li><a class="nav-pop-link" href="${href}"${key === section ? html` aria-current="page"` : ""}><span>${text}</span>${desc ? html`<small>${desc}</small>` : ""}</a></li>`,
+            )}</ul>
+          </div>
+        </div>`;
 }
 
 /** 머리 메뉴 한 칸. 지금 칸이면 aria-current="page" (CSS가 초록 밑줄) */
@@ -230,7 +254,7 @@ interface ListPageProps {
 /** 목록 왼쪽 카드에 쓰는 것 (설계 16-9) */
 export interface ListBrowse {
   /** 어느 탭의 카드인지 (설계 19): 태그 링크·"전체" 링크가 그 탭 안으로 */
-  scope: "posts" | "notes";
+  scope: "posts" | "notes" | LifeKind;
   /** 그 탭 전체 수 ("전체 n") */
   total: number;
   /** 태그별 글 수 (태그 페이지와 같은 셈) */
@@ -386,9 +410,17 @@ function browseCards(locale: Locale, browse: ListBrowse, current: string | undef
         </section>`}`;
 }
 
-/** 글·노트의 태그 링크 (그 종류의 탭 안으로, 설계 19) */
+/** Life 종류 (설계 29) */
+export type LifeKind = "travel" | "daily";
+
+/** 종류 → 태그 갈래 (설계 19·29) */
+function scopeOfKind(kind: Post["kind"]): TagScope {
+  return kind === "note" ? "notes" : kind === "travel" || kind === "daily" ? kind : "posts";
+}
+
+/** 글·노트·여행·일상의 태그 링크 (그 종류의 탭 안으로, 설계 19·29) */
 function tagLinks(locale: Locale, post: PostCardData): Html[] {
-  return post.tags.map((tag) => html` <a class="tag" href="${localizedPath(locale, scopedTagPath(post.kind === "note" ? "notes" : "posts", tag))}">#${tag}</a>`);
+  return post.tags.map((tag) => html` <a class="tag" href="${localizedPath(locale, scopedTagPath(scopeOfKind(post.kind), tag))}">#${tag}</a>`);
 }
 
 /** 공개 날짜 + 태그 링크 */
@@ -521,7 +553,7 @@ function comments(locale: Locale, giscus: GiscusConfig, postId: number): Html {
  * 이전·다음 글 두 칸 (설계 15-6). 다음 글은 항상 오른쪽 칸 (이전이 없으면 왼쪽은 빈 자리).
  * 번역 언어의 미번역 글은 한글 제목(lang="ko") + KR (목록과 같은 표시)
  */
-function postNav(locale: Locale, neighbors: PostPageProps["neighbors"]): Html | "" {
+function postNav(locale: Locale, neighbors: PostPageProps["neighbors"], labels?: { prev: string; next: string }): Html | "" {
   if (!neighbors || (!neighbors.prev && !neighbors.next)) return "";
   const m = MESSAGES[locale];
   const link = (post: PostCardData, rel: "prev" | "next", label: string) => {
@@ -532,8 +564,8 @@ function postNav(locale: Locale, neighbors: PostPageProps["neighbors"]): Html | 
       </a>`;
   };
   return html`<nav class="post-nav" aria-label="${m.postNavLabel}">
-      ${neighbors.prev ? link(neighbors.prev, "prev", m.prevPost) : html`<span class="post-nav-empty"></span>`}
-      ${neighbors.next ? link(neighbors.next, "next", m.nextPost) : ""}
+      ${neighbors.prev ? link(neighbors.prev, "prev", labels?.prev ?? m.prevPost) : html`<span class="post-nav-empty"></span>`}
+      ${neighbors.next ? link(neighbors.next, "next", labels?.next ?? m.nextPost) : ""}
     </nav>`;
 }
 
@@ -577,7 +609,7 @@ export function untranslatedPostPage({ site, locale, post, bodyHtml }: Untransla
   const m = MESSAGES[locale];
   const body = html`
     <div class="untranslated">
-      <div class="untranslated-content" lang="ko" inert aria-hidden="true">${article(SOURCE_LOCALE, post, bodyHtml)}
+      <div class="untranslated-content" lang="ko" inert aria-hidden="true">${isLifeKind(post.kind) ? lifeArticle(SOURCE_LOCALE, post, bodyHtml) : article(SOURCE_LOCALE, post, bodyHtml)}
       </div>
       <div class="untranslated-backdrop">
         <section class="untranslated-dialog" role="dialog" aria-label="${m.untranslatedTitle}">
@@ -589,7 +621,135 @@ export function untranslatedPostPage({ site, locale, post, bodyHtml }: Untransla
         </section>
       </div>
     </div>`;
-  return layout({ site, locale, title: post.title, path: entryPath(post), image: post.thumbnail, noindex: true, math: hasMath(bodyHtml), bodyClass: "page-post", section: "posts", body });
+  return layout({ site, locale, title: post.title, path: entryPath(post), image: post.thumbnail, noindex: true, math: hasMath(bodyHtml), bodyClass: "page-post", section: sectionOfKind(post.kind), body });
+}
+
+/** 머리 메뉴에서 켤 칸 (그 글의 종류) */
+function sectionOfKind(kind: Post["kind"]): "posts" | "notes" | LifeKind {
+  return kind === "note" ? "notes" : isLifeKind(kind) ? kind : "posts";
+}
+
+/** 여행·일상인지 (설계 29) */
+export function isLifeKind(kind: Post["kind"]): kind is LifeKind {
+  return kind === "travel" || kind === "daily";
+}
+
+// ── Life: 여행·일상 (설계 29) ─────────────────────────
+
+/**
+ * /travel·/daily 목록과 그 태그 페이지 (설계 29-3, 시안 T-3): 한 줄에 큰 가로 카드 하나.
+ * 왼쪽은 그 종류의 태그 카드만 (해마다 카드 없음), 10개씩 넘김
+ */
+export function lifeListPage({
+  site,
+  locale = SOURCE_LOCALE,
+  kind,
+  posts,
+  pagination,
+  tag,
+  tagNav,
+  imageSizes,
+  browse,
+}: {
+  site: SiteConfig;
+  locale?: Locale;
+  kind: LifeKind;
+  posts: PostCardData[];
+  pagination: Pagination;
+  tag?: string;
+  tagNav?: TagNav;
+  imageSizes?: ReadonlyMap<string, ImageSize>;
+  browse?: ListBrowse;
+}): Html {
+  const m = MESSAGES[locale];
+  const title = m.life[kind].nav;
+  const heading = tag === undefined ? null : `#${tag}`;
+  const pageSuffix = pagination.page > 1 ? m.pageSuffix(pagination.page) : "";
+  const body = html`
+    <div class="list-layout">
+      <aside class="list-side">
+        ${tagHead(locale, kind, title, tag, tagNav)}
+        ${browse ? browseCards(locale, browse, tag) : ""}
+      </aside>
+      <div class="list-main">
+        ${posts.length === 0
+          ? html`<p class="empty card">${m.life[kind].empty}</p>`
+          : html`<div class="life-cards">${posts.map((post) => lifeCard(locale, post, imageSizes))}</div>`}
+        ${pager(locale, pagination)}
+      </div>
+    </div>`;
+  return layout({
+    site,
+    locale,
+    title: heading === null ? `${title}${pageSuffix}` : `${heading}${pageSuffix}`,
+    description: heading === null ? undefined : m.tagDescription(heading),
+    path: pagePath(pagination.listPath, pagination.page),
+    section: kind,
+    bodyClass: "page-list",
+    body,
+  });
+}
+
+/** Life 목록 카드 (시안 T-3): 넓으면 사진 왼쪽·글 오른쪽, 좁으면 사진 위. 대표 이미지가 없으면 글자만 폭 전체 */
+function lifeCard(locale: Locale, post: PostCardData, imageSizes?: ReadonlyMap<string, ImageSize>, showKind = false): Html {
+  const m = MESSAGES[locale];
+  const size = post.thumbnail ? imageSizes?.get(post.thumbnail) : undefined;
+  const korean = post.untranslated === true && locale !== SOURCE_LOCALE;
+  const href = localizedPath(locale, entryPath(post));
+  return html`<article class="card featured life-card${post.thumbnail ? "" : " no-image"}">
+          ${post.thumbnail ? html`<a class="featured-image" href="${href}" tabindex="-1" aria-hidden="true"><img src="${post.thumbnail}" alt=""${size ? html` width="${size.width}" height="${size.height}"` : ""} loading="lazy"></a>` : ""}
+          <div class="featured-text">
+            <h2 class="featured-title"${korean ? html` lang="ko"` : ""}><a href="${href}">${post.title}</a>${korean ? html` <span class="lang-badge" title="${m.koreanOnlyTitle}">${m.koreanOnly}</span>` : ""}${showKind && isLifeKind(post.kind) ? html` <span class="life-kind">${m.life[post.kind].nav}</span>` : ""}</h2>
+            ${post.summary ? html`<p class="summary"${korean ? html` lang="ko"` : ""}>${post.summary}</p>` : ""}
+            ${postMeta(locale, post, undefined, true)}
+          </div>
+        </article>`;
+}
+
+/**
+ * 여행·일상 글 페이지 (설계 29-4, 시안 V-2): 표지 위에 제목, 본문은 가운데 좁게, 목차 없음.
+ * 사진만 있는 문단은 본문보다 넓게 (CSS). 이전·다음은 같은 종류끼리 (빌드가 고름)
+ */
+export function lifePostPage({ site, locale = SOURCE_LOCALE, post, bodyHtml, alternates, neighbors, views }: Omit<PostPageProps, "toc">): Html {
+  const kind = isLifeKind(post.kind) ? post.kind : "travel";
+  const m = MESSAGES[locale];
+  return layout({
+    site,
+    locale,
+    title: post.title,
+    description: post.summary ?? undefined,
+    path: entryPath(post),
+    image: post.thumbnail,
+    type: "article",
+    alternates,
+    math: hasMath(bodyHtml),
+    moduleScript: site.giscus ? COMMENTS_SCRIPT : undefined,
+    bodyClass: "page-post",
+    section: kind,
+    body: html`<div class="life-layout">
+      ${lifeArticle(locale, post, bodyHtml, views)}
+      ${postNav(locale, neighbors, { prev: m.life[kind].prev, next: m.life[kind].next })}
+      ${site.giscus ? comments(locale, site.giscus, post.id) : ""}
+    </div>`,
+  });
+}
+
+/** 여행·일상 글 박스: 표지(있으면 사진 + 그라데이션 위 흰 글자, 없으면 연한 초록 띠) → 본문 */
+function lifeArticle(locale: Locale, post: Post, bodyHtml: string, views?: number): Html {
+  return html`
+    <article class="post card life-post">
+      <header class="life-hero${post.thumbnail ? " has-image" : ""}">
+        ${post.thumbnail ? html`<img class="life-hero-image" src="${post.thumbnail}" alt="">` : ""}
+        <div class="life-hero-text">
+          <h1 class="post-title">${post.title}</h1>
+          ${post.summary ? html`<p class="post-summary">${post.summary}</p>` : ""}
+          ${postMeta(locale, post, views)}
+        </div>
+      </header>
+      <div class="post-body life-body">
+${raw(bodyHtml)}
+      </div>
+    </article>`;
 }
 
 // ── 태그 모음 ────────────────────────────────────────
@@ -598,22 +758,25 @@ export function untranslatedPostPage({ site, locale, post, bodyHtml }: Untransla
  * 태그 모음. 상하관계가 있으면 트리(들여쓴 목록)로 (설계 14). 개수는 그 태그 + 하위 태그 글 (중복 없이)
  * 위에 검색칸 (설계 26, 시안 G-1): 거르기는 방문자 스크립트(SITE_SCRIPT의 TS), 스크립트가 없으면 검색칸을 CSS로 숨김
  */
-export function tagsPage({ site, locale = SOURCE_LOCALE, tags, tree }: { site: SiteConfig; locale?: Locale; tags: TagCount[]; tree?: TagTree }): Html {
+export function tagsPage({ site, locale = SOURCE_LOCALE, tags, lifeTags = [], tree }: { site: SiteConfig; locale?: Locale; tags: TagCount[]; lifeTags?: TagCount[]; tree?: TagTree }): Html {
   const m = MESSAGES[locale];
+  // 설계 30-4 (시안 G-A): Life 태그가 있으면 Tech | Life 두 열, 찾기는 두 열 모두 거름
+  const side = (label: string, list: TagCount[]) =>
+    html`<section class="tag-side" data-tag-side><h2 class="card-heading">${label} <span class="count">${list.length}</span></h2>${tagList(locale, list, tree)}</section>`;
   // 제목은 카드 밖, 같은 크기 (설계 16-15)
   const body = html`
     <h1 class="list-heading">${m.tagsHeading}</h1>
-    ${tags.length === 0
+    ${tags.length === 0 && lifeTags.length === 0
       ? html`<div class="card page-card"><p class="empty">${m.emptyTags}</p></div>`
       : html`<div class="card page-card tags-card">
       <div class="tag-search">
         <input class="search-input tag-search-input" type="search" placeholder="${m.tagSearchPlaceholder}" aria-label="${m.tagSearchPlaceholder}" autocomplete="off">
         <p class="tag-search-meta" aria-live="polite" data-all="${m.tagSearchAll}" data-some="${m.tagSearchSome}"></p>
       </div>
-      ${tagList(locale, tags, tree)}
+      ${lifeTags.length === 0 ? tagList(locale, tags, tree) : html`<div class="tag-sides">${side("Tech", tags)}${side("Life", lifeTags)}</div>`}
       <p class="tag-search-empty" hidden>${m.tagSearchEmpty} <a href="${localizedPath(locale, SEARCH_PATH)}">${m.tagSearchPosts}</a></p>
     </div>`}`;
-  return layout({ site, locale, title: m.tagsHeading, path: TAGS_PATH, section: "posts", bodyClass: "page-plain", body });
+  return layout({ site, locale, title: m.tagsHeading, path: TAGS_PATH, bodyClass: "page-plain", body });
 }
 
 /** 태그 목록: 트리가 있으면 들여쓴 트리, 없으면 나열. 태그 모음·홈이 같이 씀 */
@@ -653,7 +816,12 @@ interface HomePageProps {
   activities?: ArchiveActivity[];
   /** 최근 프로젝트 (설계 19, HOME_PROJECT_COUNT개까지): 노트 아래 큰 블록에 카드로. 없으면 안 보임 */
   projects?: readonly Project[];
+  /** 아래 Life 구역 (설계 30-2): 최근 여행·일상(HOME_LIFE_COUNT개까지)과 Life 태그. 글이 없으면 구역째 안 보임 */
+  life?: { posts: PostCardData[]; tags: TagCount[] };
 }
+
+/** 홈 Life 구역에 보일 최근 글 수 (설계 30-2) */
+export const HOME_LIFE_COUNT = 3;
 
 /** 홈 태그 카드에 보일 태그 수 (설계 25). 넘치면 "태그 n개 모두 보기 →" */
 export const HOME_TAG_COUNT = 8;
@@ -682,10 +850,12 @@ export const HOME_ACTIVITY_COUNT = 10;
  * 홈: 넓으면 왼쪽(소개 카드 + 태그 트리) · 오른쪽(최신 글 + 전체 글 보기), 좁으면 세로로 (CSS).
  * 태그 트리는 <details open> 하나 → 좁은 화면에서는 방문자 스크립트가 처음에 접음
  */
-export function homePage({ site, locale = SOURCE_LOCALE, profile, posts, tags, tree, imageSizes, activities = [], notes = [], projects = [] }: HomePageProps): Html {
+export function homePage({ site, locale = SOURCE_LOCALE, profile, posts, tags, tree, imageSizes, activities = [], notes = [], projects = [], life }: HomePageProps): Html {
   const m = MESSAGES[locale];
   const [first, ...rest] = posts;
+  const hasLife = life !== undefined && life.posts.length > 0;
   const body = html`
+    ${hasLife ? homeSectionHead("tech", "Tech") : ""}
     <div class="home">
       <aside class="home-side">
         ${profileCard(locale, profile)}
@@ -734,7 +904,36 @@ export function homePage({ site, locale = SOURCE_LOCALE, profile, posts, tags, t
         </section>`}
       </section>
     </div>`;
-  return layout({ site, locale, path: "/", bodyClass: "page-home", body });
+  return layout({ site, locale, path: "/", bodyClass: "page-home", body: html`${body}${hasLife ? homeLife(locale, life, tree, imageSizes) : ""}` });
+}
+
+/** 홈 구역 제목 (설계 30-2): 이름 + 오른쪽으로 이어지는 얇은 선 */
+function homeSectionHead(id: string, label: string): Html {
+  return html`<h2 class="home-section-head" data-section="${id}"><span>${label}</span></h2>`;
+}
+
+/** 홈 아래 Life 구역 (설계 30-2, 시안 H-1): 왼쪽 Life 태그 카드, 오른쪽 최근 여행·일상 큰 가로 카드 + 모든 여행·일상 링크 */
+function homeLife(locale: Locale, life: { posts: PostCardData[]; tags: TagCount[] }, tree: TagTree | undefined, imageSizes?: ReadonlyMap<string, ImageSize>): Html {
+  const m = MESSAGES[locale];
+  return html`
+    <section class="home-life" aria-label="Life">
+      ${homeSectionHead("life", "Life")}
+      <div class="home">
+        <aside class="home-side">
+          ${life.tags.length === 0
+            ? ""
+            : html`<details class="home-tags card" open>
+            <summary class="card-heading">${m.tagsHeading}</summary>
+            ${tagList(locale, homeTopTags(life.tags, tree), tree)}
+          </details>`}
+        </aside>
+        <div class="home-main">
+          <h3 class="visually-hidden">${m.homeLifeHeading}</h3>
+          <div class="life-cards">${life.posts.map((post) => lifeCard(locale, post, imageSizes, true))}</div>
+          <p class="home-life-more"><a href="${localizedPath(locale, TRAVEL_PATH)}">${m.homeLifeMore.travel}</a><a href="${localizedPath(locale, DAILY_PATH)}">${m.homeLifeMore.daily}</a></p>
+        </div>
+      </div>
+    </section>`;
 }
 
 /** 홈 맨 위 큰 카드 (설계 16-1): 넓으면 그림 왼쪽·글 오른쪽, 좁으면 그림 위. 대표 이미지가 없으면 기본 그림 */
@@ -802,24 +1001,33 @@ export function archivePage({ site, locale = SOURCE_LOCALE, years }: { site: Sit
   const body = html`
     <div class="archive">
       <div class="archive-top">
-        <div>
-          <h1 class="list-heading">${m.archiveHeading}</h1>
-          ${years.length === 0
-            ? ""
-            : html`<div class="archive-filter" role="group" aria-label="${m.archiveFilterLabel}">${(
-                [
-                  ["post", m.postBadge],
-                  ["note", m.noteBadge],
-                  ["activity", m.activityBadge],
-                  ["project", m.projectBadge],
-                ] as const
-              ).map(([kind, label]) => html`<button type="button" data-archive-kind="${kind}" aria-pressed="true">${label}</button>`)}</div>`}
-        </div>
+        <h1 class="list-heading">${m.archiveHeading}</h1>
         ${years.length === 0
           ? ""
-          : html`<nav class="archive-years" aria-label="${m.archiveYears}">${years.map(
+          : html`<!-- 설계 30-3: 위 Tech · 연도 · Life, 아래 종류 알약, 간선(직선)은 방문자 스크립트가 그림. 처음엔 Tech만 켜짐 -->
+        <div class="archive-graph" data-archive-graph role="group" aria-label="${m.archiveFilterLabel}">
+          <div class="ag-top">
+            <button class="ag-side" type="button" data-archive-side="tech" aria-pressed="true">Tech</button>
+            <nav class="archive-years" aria-label="${m.archiveYears}">${years.map(
               (y, i) => html`<a href="#year-${y.year}"${i === 0 ? html` class="is-latest"` : ""}>${y.year}</a>`,
-            )}</nav>`}
+            )}</nav>
+            <button class="ag-side" type="button" data-archive-side="life" aria-pressed="true">Life</button>
+          </div>
+          <svg class="ag-edges" aria-hidden="true"></svg>
+          <div class="ag-kinds">
+            <div class="ag-kinds-side">${(
+              [
+                ["post", m.postBadge],
+                ["note", m.noteBadge],
+                ["project", m.projectBadge],
+                ["activity", m.activityBadge],
+              ] as const
+            ).map(([kind, label]) => html`<button class="ag-kind" type="button" data-archive-kind="${kind}" aria-pressed="true">${label}</button>`)}</div>
+            <div class="ag-kinds-side is-life">${(["travel", "daily"] as const).map(
+              (kind) => html`<button class="ag-kind" type="button" data-archive-kind="${kind}" aria-pressed="true">${m.life[kind].nav}</button>`,
+            )}</div>
+          </div>
+        </div>`}
       </div>
       <p class="empty card archive-filter-empty" hidden>${m.archiveFilterEmpty}</p>
       ${years.length === 0
@@ -881,6 +1089,8 @@ function archiveProjectLine(locale: Locale, project: Project): Html {
 
 const PROJECT_ICON = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M1.5 4.5h4.5l1.5 1.5h7v7.5h-13z" fill="none" stroke="currentColor" stroke-linejoin="round"></path></svg>';
 const POST_ICON = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 1.5h5.5L13 5v9.5H4z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/><path d="M9.5 1.5V5H13" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/><path d="M6.3 8.2h4.4M6.3 11h3" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>';
+const TRAVEL_ICON = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 14.5s4.5-4.3 4.5-8a4.5 4.5 0 0 0-9 0c0 3.7 4.5 8 4.5 8z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/><circle cx="8" cy="6.5" r="1.7" fill="none" stroke="currentColor" stroke-width="1.5"/></svg>';
+const DAILY_ICON = '<svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="3" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M8 1.5v1.6M8 12.9v1.6M1.5 8h1.6M12.9 8h1.6M3.4 3.4l1.1 1.1M11.5 11.5l1.1 1.1M3.4 12.6l1.1-1.1M11.5 4.5l1.1-1.1" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>';
 const NOTE_ICON = '<svg viewBox="0 0 16 16" aria-hidden="true"><rect x="4" y="1.5" width="9.5" height="13" rx="1.6" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M2.5 4.5h3M2.5 8h3M2.5 11.5h3M8 5.5h3.2" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>';
 
 /**
@@ -891,9 +1101,13 @@ const NOTE_ICON = '<svg viewBox="0 0 16 16" aria-hidden="true"><rect x="4" y="1.
 function archivePostLine(locale: Locale, date: string, post: PostCardData): Html {
   const m = MESSAGES[locale];
   const korean = post.untranslated === true && locale !== SOURCE_LOCALE;
-  const note = post.kind === "note";
-  const badge = html`<span class="kind-badge ${note ? "kind-note" : "kind-post"}">${raw(note ? NOTE_ICON : POST_ICON)}${note ? m.noteBadge : m.postBadge}</span>`;
-  return html`<li class="archive-post${note ? " is-note" : ""}" data-kind="${note ? "note" : "post"}"><time datetime="${date}">${archiveDate(date)}</time> ${badge} <span class="archive-post-title"><a href="${localizedPath(locale, entryPath(post))}"${korean ? html` lang="ko"` : ""}>${post.title}</a>${korean ? html` <span class="lang-badge" title="${m.koreanOnlyTitle}">${m.koreanOnly}</span>` : ""}</span>${post.tags.length > 0 ? html`<span class="archive-tags">${post.tags.slice(0, 2).map((tag) => `#${tag}`).join(" ")}</span>` : ""}</li>`;
+  const kind = post.kind ?? "post";
+  // 노트·여행·일상은 옅은 꼬리표 (설계 16-20, 30-3)
+  const note = kind !== "post";
+  const label = kind === "note" ? m.noteBadge : isLifeKind(kind) ? m.life[kind].nav : m.postBadge;
+  const icon = kind === "note" ? NOTE_ICON : kind === "travel" ? TRAVEL_ICON : kind === "daily" ? DAILY_ICON : POST_ICON;
+  const badge = html`<span class="kind-badge ${note ? "kind-note" : "kind-post"}">${raw(icon)}${label}</span>`;
+  return html`<li class="archive-post${note ? " is-note" : ""}" data-kind="${kind}"><time datetime="${date}">${archiveDate(date)}</time> ${badge} <span class="archive-post-title"><a href="${localizedPath(locale, entryPath(post))}"${korean ? html` lang="ko"` : ""}>${post.title}</a>${korean ? html` <span class="lang-badge" title="${m.koreanOnlyTitle}">${m.koreanOnly}</span>` : ""}</span>${post.tags.length > 0 ? html`<span class="archive-tags">${post.tags.slice(0, 2).map((tag) => `#${tag}`).join(" ")}</span>` : ""}</li>`;
 }
 
 // ── 검색 (설계 15-7) ─────────────────────────────────
@@ -1138,6 +1352,7 @@ export function tagAllPage({
   postTotal,
   notes,
   projects,
+  life,
   imageSizes,
 }: {
   site: SiteConfig;
@@ -1150,10 +1365,21 @@ export function tagAllPage({
   postTotal: number;
   notes: PostCardData[];
   projects: readonly Project[];
+  /** Life 태그면 여행·일상 (설계 30-4): 최신 TAG_ALL_POST_COUNT개까지 + 전체 수 */
+  life?: Partial<Record<LifeKind, { posts: PostCardData[]; total: number }>>;
   imageSizes?: ReadonlyMap<string, ImageSize>;
 }): Html {
   const m = MESSAGES[locale];
   const heading = `#${tag}`;
+  const lifeSection = (kind: LifeKind) => {
+    const part = life?.[kind];
+    if (!part || part.posts.length === 0) return "";
+    return html`<section class="card list-card tag-all-section" aria-labelledby="tag-all-${kind}">
+      <h2 class="card-heading" id="tag-all-${kind}">${m.life[kind].nav}${count(part.total)}</h2>
+      <ul class="post-rows">${part.posts.map((post) => postRow(locale, post, imageSizes))}</ul>
+      ${part.total > part.posts.length ? html`<p class="card-more"><a href="${localizedPath(locale, scopedTagPath(kind, tag))}">${m.moreInLifeTab(m.life[kind].nav, tag)}</a></p>` : ""}
+    </section>`;
+  };
   const count = (n: number) => html` <span class="count">${n}</span>`;
   const body = html`
     ${tagHead(locale, null, heading, tag, tagNav)}
@@ -1175,7 +1401,9 @@ export function tagAllPage({
       : html`<section class="card list-card tag-all-section" aria-labelledby="tag-all-projects">
       <h2 class="card-heading" id="tag-all-projects">${m.navProjects}${count(projects.length)}</h2>
       <ul class="tag-project-lines">${projects.map((project) => tagProjectLine(site, locale, project, imageSizes))}</ul>
-    </section>`}`;
+    </section>`}
+    ${lifeSection("travel")}
+    ${lifeSection("daily")}`;
   return layout({ site, locale, title: heading, description: m.tagDescription(heading), path: tagPath(tag), bodyClass: "page-plain", body });
 }
 

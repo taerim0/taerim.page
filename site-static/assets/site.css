@@ -719,7 +719,7 @@ html:not(.js) .tag-clamp[data-lines="2"] { max-height: 4em; overflow: hidden; }
 .archive-graph { position: relative; margin-top: 14px; }
 .ag-top { display: flex; align-items: center; gap: 8px 16px; }
 .ag-top .archive-years { flex: 1; justify-content: center; }
-.ag-kinds { display: flex; justify-content: space-between; gap: 12px; margin-top: 36px; }
+.ag-kinds { display: flex; justify-content: space-between; gap: 12px; margin-top: 24px; }
 .ag-kinds-side { display: flex; flex-wrap: wrap; gap: 6px; }
 .ag-kinds-side.is-life { justify-content: flex-end; }
 .ag-side, .ag-kind { position: relative; z-index: 1; padding: 3px 12px; border: 1px solid var(--line); border-radius: 999px; background: var(--card); color: var(--muted); font: inherit; font-size: .85em; cursor: pointer; transition: background-color .2s, color .2s, border-color .2s, opacity .2s; }
@@ -728,7 +728,7 @@ html:not(.js) .tag-clamp[data-lines="2"] { max-height: 4em; overflow: hidden; }
 .ag-side[aria-pressed="true"] { font-weight: 700; }
 .ag-side:hover, .ag-kind:hover { border-color: var(--accent); }
 .ag-kind.is-muted { opacity: .45; }
-.ag-edges { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
+.ag-edges { position: absolute; inset: 0; z-index: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; } /* 단추 뒤 (단추는 z-index 1, 바탕 칠함) → 간선이 단추 가운데에서 뻗어 나오는 것처럼 */
 .ag-edges line { stroke: var(--muted); stroke-opacity: .45; stroke-width: 1.2; }
 :root:not(.js) .ag-side, :root:not(.js) .ag-kinds, :root:not(.js) .ag-edges { display: none; }
 @media (max-width: 599px) {

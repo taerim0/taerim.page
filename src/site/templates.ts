@@ -1004,29 +1004,32 @@ export function archivePage({ site, locale = SOURCE_LOCALE, years }: { site: Sit
         <h1 class="list-heading">${m.archiveHeading}</h1>
         ${years.length === 0
           ? ""
-          : html`<!-- 설계 30-3: 위 Tech · 연도 · Life, 아래 종류 알약, 간선(직선)은 방문자 스크립트가 그림. 처음엔 Tech만 켜짐 -->
+          : html`<!-- 설계 30-8 (시안 C): [Tech] │ 종류 알약 … 종류 알약 │ [Life] 한 줄, 아래 연도. 처음엔 Tech만 켜짐 -->
         <div class="archive-graph" data-archive-graph role="group" aria-label="${m.archiveFilterLabel}">
-          <div class="ag-top">
-            <button class="ag-side" type="button" data-archive-side="tech" aria-pressed="true">Tech</button>
-            <nav class="archive-years" aria-label="${m.archiveYears}">${years.map(
-              (y, i) => html`<a href="#year-${y.year}"${i === 0 ? html` class="is-latest"` : ""}>${y.year}</a>`,
-            )}</nav>
-            <button class="ag-side" type="button" data-archive-side="life" aria-pressed="true">Life</button>
+          <div class="ag-row">
+            <div class="ag-group">
+              <button class="ag-side" type="button" data-archive-side="tech" aria-pressed="true">Tech</button>
+              <span class="ag-div" aria-hidden="true"></span>
+              ${(
+                [
+                  ["post", m.postBadge],
+                  ["note", m.noteBadge],
+                  ["project", m.projectBadge],
+                  ["activity", m.activityBadge],
+                ] as const
+              ).map(([kind, label]) => html`<button class="ag-kind" type="button" data-archive-kind="${kind}" aria-pressed="true">${label}</button>`)}
+            </div>
+            <div class="ag-group is-life">
+              ${(["travel", "daily"] as const).map(
+                (kind) => html`<button class="ag-kind" type="button" data-archive-kind="${kind}" aria-pressed="true">${m.life[kind].nav}</button>`,
+              )}
+              <span class="ag-div" aria-hidden="true"></span>
+              <button class="ag-side" type="button" data-archive-side="life" aria-pressed="true">Life</button>
+            </div>
           </div>
-          <svg class="ag-edges" aria-hidden="true"></svg>
-          <div class="ag-kinds">
-            <div class="ag-kinds-side">${(
-              [
-                ["post", m.postBadge],
-                ["note", m.noteBadge],
-                ["project", m.projectBadge],
-                ["activity", m.activityBadge],
-              ] as const
-            ).map(([kind, label]) => html`<button class="ag-kind" type="button" data-archive-kind="${kind}" aria-pressed="true">${label}</button>`)}</div>
-            <div class="ag-kinds-side is-life">${(["travel", "daily"] as const).map(
-              (kind) => html`<button class="ag-kind" type="button" data-archive-kind="${kind}" aria-pressed="true">${m.life[kind].nav}</button>`,
-            )}</div>
-          </div>
+          <nav class="archive-years" aria-label="${m.archiveYears}">${years.map(
+            (y, i) => html`<a href="#year-${y.year}"${i === 0 ? html` class="is-latest"` : ""}>${y.year}</a>`,
+          )}</nav>
         </div>`}
       </div>
       <p class="empty card archive-filter-empty" hidden>${m.archiveFilterEmpty}</p>

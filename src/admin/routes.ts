@@ -21,7 +21,7 @@ import { DeployError } from "./deploy.ts";
 import type { DeployTrigger } from "./deploy.ts";
 import { HttpError } from "./http-errors.ts";
 import { requireImages } from "./images.ts";
-import { parseListQuery } from "./query.ts";
+import { parseListQuery, parseSide } from "./query.ts";
 
 /** API에 필요한 것들 */
 export interface ApiDeps {
@@ -68,7 +68,7 @@ export function createApiRoutes({ service, render, deploy, images, cleanup, tran
   api.post("/posts", async (c) => c.json(await service.create(await readJson(c)), 201));
 
   /** 상태별 글 수 (설계 16-11). /posts/:id보다 먼저 */
-  api.get("/posts/counts", async (c) => c.json(await service.counts()));
+  api.get("/posts/counts", async (c) => c.json(await service.counts(parseSide(new URL(c.req.url).searchParams))));
 
   // 조회 수 (설계 2-3): 글 id → 한·영 합계 (조회가 있는 글만). 매일 04시에 모은 값
   api.get("/views", async (c) => c.json(views ? Object.fromEntries(viewsByPost(await views.totals())) : {}));
@@ -123,7 +123,17 @@ export function createApiRoutes({ service, render, deploy, images, cleanup, tran
     const data = await readJson(c);
     const parent = typeof data === "object" && data !== null ? (data as { parent?: unknown }).parent : undefined;
     if (parent !== null && typeof parent !== "string") throw new HttpError("bad_request", "parent(상위 태그)를 글자나 null로 보내 주세요");
-    return c.json(await service.setTagParent(c.req.param("name") ?? "", parent));
+    // side (설계 28): 두 태그 모두 새로 생길 때 그 쪽으로 (편집 중인 글의 쪽). 없으면 Tech
+    const side = typeof data === "object" && data !== null ? (data as { side?: unknown }).side : undefined;
+    if (side !== undefined && side !== "tech" && side !== "life") throw new HttpError("bad_request", "side는 tech 또는 life만 쓸 수 있어요");
+    return c.json(await service.setTagParent(c.req.param("name") ?? "", parent, side));
+  });
+
+  /** 태그의 쪽 옮기기 { side: "tech" | "life" } → 전체 태그 목록 (설계 28-3). 쓰였거나 부모·자식이 있으면 409 */
+  api.put("/tags/:name/side", async (c) => {
+    const data = await readJson(c);
+    const side = typeof data === "object" && data !== null ? (data as { side?: unknown }).side : undefined;
+    return c.json(await service.setTagSide(c.req.param("name") ?? "", side));
   });
 
   /**

@@ -138,6 +138,9 @@ export class D1PostRepository implements PostRepository {
     if (filter.kind !== undefined) {
       conditions.push("p.kind = ?");
       values.push(filter.kind);
+    } else if (filter.kinds !== undefined) {
+      conditions.push("p.kind IN (SELECT value FROM json_each(?))");
+      values.push(JSON.stringify(filter.kinds));
     }
     // 묶음마다 "그중 하나라도 붙은 글", 묶음끼리는 AND (tags는 한 태그씩 묶음, 설계 14)
     // 태그 목록은 JSON 하나로 넘겨서(json_each) 개수와 상관없이 ? 자리가 늘지 않게 한다
@@ -294,8 +297,9 @@ export class D1PostRepository implements PostRepository {
     return this.get(postId);
   }
 
-  async counts(): Promise<PostCounts> {
-    const row = await this.#db
+  async counts(kinds?: readonly PostKind[]): Promise<PostCounts> {
+    const where = kinds === undefined ? "" : " AND p.kind IN (SELECT value FROM json_each(?))";
+    const statement = this.#db
       .prepare(
         `SELECT COUNT(*) AS all_posts,
                 COALESCE(SUM(p.status = 'draft'), 0) AS draft,
@@ -304,8 +308,9 @@ export class D1PostRepository implements PostRepository {
                 COALESCE(SUM(p.kind = 'post'), 0) AS posts,
                 COALESCE(SUM(p.kind = 'note'), 0) AS notes,
                 COALESCE(SUM(p.kind = 'travel'), 0) AS travels
-         FROM posts p WHERE p.deleted_at IS NULL`,
-      )
+         FROM posts p WHERE p.deleted_at IS NULL${where}`,
+      );
+    const row = await (kinds === undefined ? statement : statement.bind(JSON.stringify(kinds)))
       .first<{ all_posts: number; draft: number; published: number; edited: number; posts: number; notes: number; travels: number }>();
     return {
       all: Number(row?.all_posts ?? 0), draft: Number(row?.draft ?? 0), published: Number(row?.published ?? 0), edited: Number(row?.edited ?? 0),
@@ -352,6 +357,22 @@ export class D1PostRepository implements PostRepository {
       this.#db.prepare("INSERT OR IGNORE INTO tags (name, side) SELECT value, ? FROM json_each(?)").bind(side, names),
       this.#db.prepare("UPDATE tags SET parent_id = (SELECT id FROM tags WHERE name = ?) WHERE name = ?").bind(parent, name),
     ]);
+  }
+
+  async setTagSide(name: string, side: Side): Promise<void> {
+    await this.#db.prepare("UPDATE tags SET side = ? WHERE name = ?").bind(side, name).run();
+  }
+
+  async listUsedTagNames(): Promise<string[]> {
+    const { results } = await this.#db
+      .prepare(
+        `SELECT t.name AS name FROM tags t WHERE
+           EXISTS (SELECT 1 FROM post_tags pt WHERE pt.tag_id = t.id)
+           OR EXISTS (SELECT 1 FROM project_tags pj WHERE pj.tag_id = t.id)
+           OR EXISTS (SELECT 1 FROM post_drafts d, json_each(d.tags) j WHERE j.value = t.name)`,
+      )
+      .all<{ name: string }>();
+    return results.map((row) => row.name);
   }
 
   async ensureTags(names: readonly string[], side: Side): Promise<void> {

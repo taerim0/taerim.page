@@ -2,8 +2,8 @@ import { ConflictError, NotFoundError, ValidationError } from "./errors.ts";
 import { MAX_PAGE_SIZE } from "./repository.ts";
 import type { PostRepository } from "./repository.ts";
 import { TagTree } from "./tag-tree.ts";
-import { KIND_LABELS, sideOfKind, SIDE_LABELS } from "./types.ts";
-import type { Page, Post, PostCounts, PostDraft, PostKind, PostListFilter, PostSummary, Side, TagNode } from "./types.ts";
+import { KIND_LABELS, KINDS_OF_SIDE, sideOfKind, SIDE_LABELS, TAG_SIDES } from "./types.ts";
+import type { Page, Post, PostDraft, PostKind, PostListFilter, PostSummary, Side, SideCounts, TagNode } from "./types.ts";
 import { isAllowedTag, normalizeTag, TAG_CHARS_MESSAGE, validateKind, validatePostInput, validatePostPatch } from "./validation.ts";
 
 /** 서비스 설정 */
@@ -65,15 +65,21 @@ export class PostService {
     return { ...page, items: page.items.map((item) => ({ ...item, tags: tree.withAncestors(item.tags) })) };
   }
 
-  /** 상태별 글 수 (관리자 글 목록 위, 설계 16-11) */
-  counts(): Promise<PostCounts> {
-    return this.#repo.counts();
+  /**
+   * 상태별 글 수 (관리자 글 목록 위, 설계 16-11). side가 있으면 그 쪽 종류 안의 수 (설계 28),
+   * 탭 숫자용 tech·life 합계는 항상 같이
+   */
+  async counts(side?: Side): Promise<SideCounts> {
+    const all = await this.#repo.counts();
+    const scoped = side === undefined ? all : await this.#repo.counts(KINDS_OF_SIDE[side]);
+    return { ...scoped, tech: all.posts + all.notes, life: all.travels };
   }
 
   /** 모든 태그와 부모·글 수 (트리 순, 안 쓰이는 태그 포함 — 화면이 total로 거름) */
   async listTags(): Promise<TagNode[]> {
-    const [parents, usage] = await Promise.all([this.#repo.listTagParents(), this.#repo.listTagUsage()]);
+    const [parents, usage, used] = await Promise.all([this.#repo.listTagParents(), this.#repo.listTagUsage(), this.#repo.listUsedTagNames()]);
     const tree = new TagTree(parents);
+    const usedSet = new Set(used);
     const sides = new Map(parents.map((tag) => [tag.name, tag.side]));
     const postsByTag = new Map<string, Set<number>>();
     for (const { name, postId } of usage) {
@@ -84,7 +90,9 @@ export class PostService {
     return tree.names().map((name) => {
       const total = new Set<number>();
       for (const tag of [name, ...tree.descendantsOf(name)]) for (const id of postsByTag.get(tag) ?? []) total.add(id);
-      return { name, parent: tree.parentOf(name), side: sides.get(name) ?? "tech", count: postsByTag.get(name)?.size ?? 0, total: total.size };
+      const parent = tree.parentOf(name);
+      const movable = !usedSet.has(name) && parent === null && tree.descendantsOf(name).length === 0;
+      return { name, parent, side: sides.get(name) ?? "tech", movable, count: postsByTag.get(name)?.size ?? 0, total: total.size };
     });
   }
 
@@ -93,7 +101,7 @@ export class PostService {
    * 이름은 글의 태그와 같은 규칙으로 정리·검사, 자기 자신·자기 하위를 부모로 하면 ConflictError
    * @returns 바뀐 뒤의 전체 태그 목록
    */
-  async setTagParent(rawName: string, rawParent: string | null): Promise<TagNode[]> {
+  async setTagParent(rawName: string, rawParent: string | null, newSide?: Side): Promise<TagNode[]> {
     const name = normalizeTag(rawName);
     const parent = rawParent === null ? null : normalizeTag(rawParent);
     for (const tag of [name, parent]) {
@@ -104,14 +112,30 @@ export class PostService {
     if (parent !== null && new TagTree(tags).wouldCycle(name, parent)) {
       throw new ConflictError(`#${parent}은(는) #${name}의 하위 태그라서 상위로 둘 수 없어요`);
     }
-    // 부모와 자식은 같은 쪽 (설계 27). 새로 생기는 태그는 있는 쪽을 따라감, 둘 다 없으면 Tech
+    // 부모와 자식은 같은 쪽 (설계 27). 새로 생기는 태그는 있는 쪽을 따라감, 둘 다 없으면 newSide(편집 중인 글의 쪽, 설계 28) 또는 Tech
     const sides = new Map(tags.map((tag) => [tag.name, tag.side]));
     const nameSide = sides.get(name);
     const parentSide = parent === null ? undefined : sides.get(parent);
     if (parent !== null && nameSide !== undefined && parentSide !== undefined && nameSide !== parentSide) {
       throw new ConflictError(`#${name}은(는) ${SIDE_LABELS[nameSide]} 태그, #${parent}은(는) ${SIDE_LABELS[parentSide]} 태그라서 위아래로 둘 수 없어요`);
     }
-    await this.#repo.setTagParent(name, parent, nameSide ?? parentSide ?? "tech");
+    await this.#repo.setTagParent(name, parent, nameSide ?? parentSide ?? newSide ?? "tech");
+    return this.listTags();
+  }
+
+  /**
+   * 태그의 쪽 옮기기 (설계 28-3): 어디에도 안 쓰였고 부모·자식이 없는 태그만. 아니면 ConflictError
+   * @returns 바뀐 뒤의 전체 태그 목록
+   */
+  async setTagSide(rawName: string, rawSide: unknown): Promise<TagNode[]> {
+    if (!(TAG_SIDES as readonly unknown[]).includes(rawSide)) throw new ValidationError([{ field: "tags", message: "쪽은 tech 또는 life예요" }]);
+    const side = rawSide as Side;
+    const name = normalizeTag(rawName);
+    const tag = (await this.listTags()).find((node) => node.name === name);
+    if (!tag) throw new NotFoundError(`#${name} 태그가 없어요`);
+    if (tag.side === side) return this.listTags();
+    if (!tag.movable) throw new ConflictError("글·프로젝트에 쓰였거나 부모·자식이 있는 태그는 옮길 수 없어요");
+    await this.#repo.setTagSide(name, side);
     return this.listTags();
   }
 

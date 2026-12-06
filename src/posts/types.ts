@@ -13,6 +13,9 @@ export type PostKind = (typeof POST_KINDS)[number];
 export const TAG_SIDES = ["tech", "life"] as const;
 export type Side = (typeof TAG_SIDES)[number];
 
+/** 쪽마다 종류 (설계 28: 관리자 Tech/Life 탭) */
+export const KINDS_OF_SIDE: Readonly<Record<Side, readonly PostKind[]>> = { tech: ["post", "note"], life: ["travel"] };
+
 /** 종류가 속한 쪽 */
 export function sideOfKind(kind: PostKind): Side {
   return kind === "travel" ? "life" : "tech";
@@ -84,8 +87,10 @@ export const DEFAULT_PAGE_SIZE = 10;
 export interface PostListFilter {
   /** 이 상태의 글만. 생략하면 전부 */
   status?: PostStatus;
-  /** 이 종류만 (설계 17). 생략하면 둘 다 */
+  /** 이 종류만 (설계 17). 생략하면 모두 */
   kind?: PostKind;
+  /** 이 종류들만 (설계 28, 관리자 Tech/Life 탭). kind가 있으면 kind가 먼저 */
+  kinds?: readonly PostKind[];
   /** true면 휴지통 글만, false·생략이면 정상 글만 */
   trash?: boolean;
   /** 이 태그들이 **모두** 붙은 글만 (AND). 비어 있거나 생략하면 거르지 않음 */
@@ -116,6 +121,12 @@ export interface PostCounts {
   posts: number;
   notes: number;
   travels: number;
+}
+
+/** 관리자 글 목록 위 개수 (설계 28): 지금 탭 안의 개수 + 탭 숫자용 쪽별 합계 */
+export interface SideCounts extends PostCounts {
+  tech: number;
+  life: number;
 }
 
 /** 페이지로 끊은 목록 결과 */
@@ -153,6 +164,8 @@ export interface TagInfo extends TagParent {
  * - total: 이 태그나 하위 태그가 붙은 글 수 (중복 없이) = 상위 태그로 거를 때 나오는 글 수
  */
 export interface TagNode extends TagInfo {
+  /** 쪽을 옮길 수 있는지 (설계 28-3): 어디에도 안 쓰였고 부모·자식이 없음 */
+  movable: boolean;
   count: number;
   total: number;
 }

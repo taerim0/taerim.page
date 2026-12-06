@@ -3,6 +3,7 @@ import { compareTagNames, sortTagNames } from "./tag-order.ts";
 import type { GetOptions, PostRepository } from "./repository.ts";
 import type {
   PostCounts,
+  PostKind,
   NewPostData,
   Page,
   Post,
@@ -61,6 +62,7 @@ export class MemoryPostRepository implements PostRepository {
       if (inTrash !== (filter.trash === true)) return false;
       if (filter.status !== undefined && post.status !== filter.status) return false;
       if (filter.kind !== undefined && (post.kind ?? "post") !== filter.kind) return false;
+      if (filter.kind === undefined && filter.kinds !== undefined && !filter.kinds.includes(post.kind ?? "post")) return false;
       // 묶음마다 하나라도 가진 글만, 묶음끼리는 AND (tags는 한 태그씩 묶음)
       const groups = filter.tagGroups ?? (filter.tags ?? []).map((tag) => [tag]);
       if (!groups.every((group) => group.length === 0 || group.some((tag) => post.tags.includes(tag)))) return false;
@@ -166,8 +168,8 @@ export class MemoryPostRepository implements PostRepository {
     return structuredClone(post);
   }
 
-  async counts(): Promise<PostCounts> {
-    const live = [...this.#posts.values()].filter((post) => post.deletedAt === null);
+  async counts(kinds?: readonly PostKind[]): Promise<PostCounts> {
+    const live = [...this.#posts.values()].filter((post) => post.deletedAt === null && (kinds === undefined || kinds.includes(post.kind ?? "post")));
     return {
       all: live.length,
       draft: live.filter((post) => post.status === "draft").length,
@@ -197,6 +199,17 @@ export class MemoryPostRepository implements PostRepository {
     await this.ensureTags(parent === null ? [name] : [name, parent], side);
     if (parent !== null && !this.#tagParents.has(parent)) this.#tagParents.set(parent, null);
     this.#tagParents.set(name, parent);
+  }
+
+  async setTagSide(name: string, side: Side): Promise<void> {
+    this.#tagSides.set(name, side);
+  }
+
+  async listUsedTagNames(): Promise<string[]> {
+    const used = new Set<string>();
+    for (const post of this.#posts.values()) for (const tag of post.tags) used.add(tag);
+    for (const draft of this.#drafts.values()) for (const tag of draft.tags) used.add(tag);
+    return [...used];
   }
 
   async ensureTags(names: readonly string[], side: Side): Promise<void> {

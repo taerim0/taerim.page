@@ -1,6 +1,6 @@
 import { MAX_PAGE_SIZE } from "../posts/repository.ts";
-import { POST_KINDS } from "../posts/types.ts";
-import type { PostKind, PostListFilter, PostStatus } from "../posts/types.ts";
+import { KINDS_OF_SIDE, POST_KINDS, TAG_SIDES } from "../posts/types.ts";
+import type { PostKind, PostListFilter, PostStatus, Side } from "../posts/types.ts";
 import { LIMITS, normalizeTag, normalizeTags } from "../posts/validation.ts";
 import { HttpError } from "./http-errors.ts";
 
@@ -32,6 +32,13 @@ export function parseListQuery(params: URLSearchParams): PostListFilter {
   if (kind !== undefined) {
     if (!(POST_KINDS as readonly string[]).includes(kind)) throw badRequest("kind는 post, note, travel만 쓸 수 있어요");
     filter.kind = kind as PostKind;
+  }
+
+  // 설계 28: 관리자 Tech/Life 탭. kind와 같이 쓰면 kind가 그 쪽 것이어야 함
+  const side = parseSide(params);
+  if (side !== undefined) {
+    if (filter.kind !== undefined && !KINDS_OF_SIDE[side].includes(filter.kind)) throw badRequest(`kind=${filter.kind}는 side=${side}의 종류가 아니에요`);
+    filter.kinds = KINDS_OF_SIDE[side];
   }
 
   const trash = value(params, "trash");
@@ -69,6 +76,14 @@ export function parseListQuery(params: URLSearchParams): PostListFilter {
   if (pageSize !== undefined) filter.pageSize = positiveInt(pageSize, "pageSize", MAX_PAGE_SIZE);
 
   return filter;
+}
+
+/** ?side=tech|life (설계 28). 없으면 undefined, 다른 값은 400 */
+export function parseSide(params: URLSearchParams): Side | undefined {
+  const side = value(params, "side");
+  if (side === undefined) return undefined;
+  if (!(TAG_SIDES as readonly string[]).includes(side)) throw badRequest("side는 tech 또는 life만 쓸 수 있어요");
+  return side as Side;
 }
 
 /** 제목 찾기 글자 최대 길이 */

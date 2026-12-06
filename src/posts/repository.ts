@@ -6,6 +6,7 @@ import type {
   PostChanges,
   PostDraft,
   PostCounts,
+  PostKind,
   PostListFilter,
   PostSummary,
   TagCount,
@@ -62,8 +63,8 @@ export interface PostRepository {
 
   /** 조건에 맞는 글 요약 목록을 페이지로 끊어서 돌려준다. */
   list(filter?: PostListFilter): Promise<Page<PostSummary>>;
-  /** 상태별 글 수 (휴지통 제외) */
-  counts(): Promise<PostCounts>;
+  /** 상태별 글 수 (휴지통 제외). kinds가 있으면 그 종류들만 (설계 28) */
+  counts(kinds?: readonly PostKind[]): Promise<PostCounts>;
 
   /** 글을 고친다. 넣은 값만 바뀐다. 없거나 휴지통에 있으면 null */
   update(id: number, changes: PostChanges): Promise<Post | null>;
@@ -126,6 +127,15 @@ export interface PostRepository {
    * 글을 저장하기 전에 서비스가 불러서, 저장할 때 새로 생기는 태그가 글의 쪽을 갖게 한다
    */
   ensureTags(names: readonly string[], side: Side): Promise<void>;
+
+  /** 태그의 쪽을 바꾼다 (설계 28). 조건 검사는 서비스가 한다 */
+  setTagSide(name: string, side: Side): Promise<void>;
+
+  /**
+   * 어디에든 쓰인 태그 이름들 (설계 28): 글 연결(휴지통 글 포함) + 작업본의 태그 + 프로젝트 연결.
+   * 쪽 옮기기를 막을 때 쓴다
+   */
+  listUsedTagNames(): Promise<string[]>;
 
   /** 태그-글 연결 전부 (휴지통 글 제외). 하위 태그까지 합친 글 수 계산용 */
   listTagUsage(): Promise<TagUsage[]>;

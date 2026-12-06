@@ -35,7 +35,7 @@
  * 목록 조건
  * @typedef {object} ListQuery
  * @property {PostStatus} [status]
- * @property {"post" | "note" | "travel"} [kind] 종류만 (설계 17·27)
+ * @property {"post" | "note" | "travel" | "daily"} [kind] 종류만 (설계 17·27·29)
  * @property {"tech" | "life"} [side] 그 쪽 종류만 (설계 28)
  * @property {boolean} [trash]
  * @property {string[]} [tags] 모두 가진 글만 (AND)
@@ -147,7 +147,7 @@ export const postsApi = {
   get: (id) => request("GET", `/posts/${id}`),
   /** @param {Partial<NewPostInput>} input @returns {Promise<Post>} */
   create: (input) => request("POST", "/posts", input),
-  /** 종류 바꾸기 (설계 17·27): 바로 바뀜 @param {number} id @param {"post" | "note" | "travel"} kind @returns {Promise<Post>} */
+  /** 종류 바꾸기 (설계 17·27): 바로 바뀜 @param {number} id @param {"post" | "note" | "travel" | "daily"} kind @returns {Promise<Post>} */
   setKind: (id, kind) => request("PUT", `/posts/${id}/kind`, { kind }),
   /** 보낸 칸만 바뀐다 @param {number} id @param {PostPatch} patch @returns {Promise<SaveResult>} */
   save: (id, patch) => request("PATCH", `/posts/${id}`, patch),

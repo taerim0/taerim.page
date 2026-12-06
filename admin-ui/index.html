@@ -52,11 +52,18 @@
         <button type="button" data-kind="post">글 <span class="seg-count" data-count="posts"></span></button>
         <button type="button" data-kind="note">노트 <span class="seg-count" data-count="notes"></span></button>
       </div>
+      <!-- 설계 29: Life 종류가 둘(여행·일상)이 되어 종류 칸이 생김 -->
+      <div class="segmented" role="group" aria-label="종류" data-side-only="life" hidden>
+        <button type="button" data-kind="">전체 <span class="seg-count" data-count="all"></span></button>
+        <button type="button" data-kind="travel">여행 <span class="seg-count" data-count="travels"></span></button>
+        <button type="button" data-kind="daily">일상 <span class="seg-count" data-count="dailies"></span></button>
+      </div>
       <span class="toolbar-gap"></span>
       <input id="search" class="list-search" type="search" placeholder="제목 · #태그로 찾기" aria-label="제목으로 찾기 (#태그를 쓰면 그 태그로 거름)" autocomplete="off">
       <a class="button primary" href="/posts/new" data-side-only="tech">+ 새 글</a>
       <a class="button" href="/posts/new?kind=note" data-side-only="tech">+ 새 노트</a>
       <a class="button primary" href="/posts/new?kind=travel" data-side-only="life" hidden>+ 새 여행</a>
+      <a class="button" href="/posts/new?kind=daily" data-side-only="life" hidden>+ 새 일상</a>
     </div>
 
     <div class="list-layout">

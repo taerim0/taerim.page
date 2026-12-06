@@ -307,14 +307,15 @@ export class D1PostRepository implements PostRepository {
                 COALESCE(SUM(EXISTS (SELECT 1 FROM post_drafts d WHERE d.post_id = p.id)), 0) AS edited,
                 COALESCE(SUM(p.kind = 'post'), 0) AS posts,
                 COALESCE(SUM(p.kind = 'note'), 0) AS notes,
-                COALESCE(SUM(p.kind = 'travel'), 0) AS travels
+                COALESCE(SUM(p.kind = 'travel'), 0) AS travels,
+                COALESCE(SUM(p.kind = 'daily'), 0) AS dailies
          FROM posts p WHERE p.deleted_at IS NULL${where}`,
       );
     const row = await (kinds === undefined ? statement : statement.bind(JSON.stringify(kinds)))
-      .first<{ all_posts: number; draft: number; published: number; edited: number; posts: number; notes: number; travels: number }>();
+      .first<{ all_posts: number; draft: number; published: number; edited: number; posts: number; notes: number; travels: number; dailies: number }>();
     return {
       all: Number(row?.all_posts ?? 0), draft: Number(row?.draft ?? 0), published: Number(row?.published ?? 0), edited: Number(row?.edited ?? 0),
-      posts: Number(row?.posts ?? 0), notes: Number(row?.notes ?? 0), travels: Number(row?.travels ?? 0),
+      posts: Number(row?.posts ?? 0), notes: Number(row?.notes ?? 0), travels: Number(row?.travels ?? 0), dailies: Number(row?.dailies ?? 0),
     };
   }
 

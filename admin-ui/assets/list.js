@@ -16,14 +16,21 @@ import { clearNotice, confirmDialog, el, formatDateTime, notify, setQuery, showF
 /** @typedef {import("./api.js").PostSummary} PostSummary */
 /** @typedef {import("./api.js").TranslationListItem} TranslationListItem */
 /** @typedef {"" | "draft" | "published" | "edited"} StatusFilter */
-/** @typedef {"" | "post" | "note"} KindFilter 종류 (설계 17) */
+/** @typedef {"" | "post" | "note" | "travel" | "daily"} KindFilter 종류 (설계 17·29) */
 /** @typedef {"tech" | "life"} Side 쪽 (설계 28) */
 /** 화면 상태 = 주소의 ?… @typedef {{ side: Side, status: StatusFilter, kind: KindFilter, q: string, page: number, id: number | null }} ListState */
 
 /** 공개 사이트에서 그 글의 주소 (설계 17·27) @param {{ id: number, kind?: string }} post */
 function entryPath(post) {
-  return `${post.kind === "note" ? "/notes" : post.kind === "travel" ? "/travel" : "/posts"}/${post.id}`;
+  return `${KIND_PATHS[post.kind ?? "post"] ?? "/posts"}/${post.id}`;
 }
+
+/** 종류마다 공개 주소 앞부분 (설계 17·27·29) @type {Record<string, string>} */
+const KIND_PATHS = { post: "/posts", note: "/notes", travel: "/travel", daily: "/daily" };
+/** 쪽마다 종류 (설계 28·29) */
+const SIDE_KINDS = { tech: ["post", "note"], life: ["travel", "daily"] };
+/** @param {Side} side @param {string | null | undefined} value @returns {KindFilter} */
+const kindIn = (side, value) => (value && SIDE_KINDS[side].includes(value) ? /** @type {KindFilter} */ (value) : "");
 
 /** 공개 사이트 주소 ([사이트에서 보기]) */
 const SITE_ORIGIN = "https://taerim.page";
@@ -40,7 +47,7 @@ function readState() {
   return {
     side,
     status: status === "draft" || status === "published" || status === "edited" ? status : "",
-    kind: side === "tech" && (params.get("kind") === "post" || params.get("kind") === "note") ? /** @type {KindFilter} */ (params.get("kind")) : "",
+    kind: kindIn(side, params.get("kind")),
     q: params.get("q") ?? "",
     page: Number.isInteger(page) && page >= 1 ? page : 1,
     id: Number.isInteger(id) && id >= 1 ? id : null,
@@ -184,6 +191,8 @@ function englishState(t) {
 function statusPills(post) {
   return [
     post.kind === "note" ? el("span", { class: "pill note", title: "노트 (공부 정리, 설계 17)" }, "노트") : "",
+    // 설계 29-1: Life 탭은 일상에만 표시 (여행이 기본 칸)
+    post.kind === "daily" ? el("span", { class: "pill note", title: "일상 (근황·여러 가지, 설계 29)" }, "일상") : "",
     el("span", { class: `pill ${post.status}` }, post.status === "published" ? "공개" : "초안"),
     post.hasDraft ? el("span", { class: "pill editing", title: "반영하지 않은 수정본이 있어요" }, "수정본") : "",
   ];
@@ -258,8 +267,7 @@ function renderDetail(post) {
       el("a", { class: "button primary", href: `/posts/edit/${post.id}` }, "편집"),
       applyButton,
       el("a", { class: "button", href: `/posts/translate/${post.id}/en` }, "영어 번역"),
-      // 여행은 공개 페이지(3단계) 전까지 사이트에 없음 (설계 27-5)
-      published && post.kind !== "travel" ? el("a", { class: "button", href: `${SITE_ORIGIN}${entryPath(post)}`, target: "_blank", rel: "noopener" }, "사이트에서 보기 ↗") : "",
+      published ? el("a", { class: "button", href: `${SITE_ORIGIN}${entryPath(post)}`, target: "_blank", rel: "noopener" }, "사이트에서 보기 ↗") : "",
     ),
   );
   detail.hidden = false;
@@ -325,7 +333,7 @@ for (const tab of document.querySelectorAll("[data-side]")) {
 for (const button of document.querySelectorAll("[data-kind]")) {
   button.addEventListener("click", () => {
     const value = /** @type {HTMLElement} */ (button).dataset.kind;
-    update({ kind: value === "post" || value === "note" ? value : "" });
+    update({ kind: kindIn(readState().side, value) });
   });
 }
 for (const button of document.querySelectorAll("[data-status]")) {

@@ -30,7 +30,7 @@ export function parseListQuery(params: URLSearchParams): PostListFilter {
   // 설계 17: 글만 / 노트만
   const kind = value(params, "kind");
   if (kind !== undefined) {
-    if (!(POST_KINDS as readonly string[]).includes(kind)) throw badRequest("kind는 post, note, travel만 쓸 수 있어요");
+    if (!(POST_KINDS as readonly string[]).includes(kind)) throw badRequest("kind는 post, note, travel, daily만 쓸 수 있어요");
     filter.kind = kind as PostKind;
   }
 

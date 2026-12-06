@@ -72,7 +72,7 @@ function trashRow(post) {
       "span",
       { class: "badges" },
       // 종류 (설계 28): 글이 아니면 노트·여행 표시
-      post.kind === "note" || post.kind === "travel" ? el("span", { class: "pill note" }, post.kind === "note" ? "노트" : "여행") : "",
+      post.kind === "note" || post.kind === "travel" || post.kind === "daily" ? el("span", { class: "pill note" }, { note: "노트", travel: "여행", daily: "일상" }[post.kind]) : "",
       el(
         "span",
         { class: `pill ${post.status}`, title: wasPublished ? "되살리면 초안으로 돌아가요" : undefined },

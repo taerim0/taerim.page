@@ -72,7 +72,7 @@ export class PostService {
   async counts(side?: Side): Promise<SideCounts> {
     const all = await this.#repo.counts();
     const scoped = side === undefined ? all : await this.#repo.counts(KINDS_OF_SIDE[side]);
-    return { ...scoped, tech: all.posts + all.notes, life: all.travels };
+    return { ...scoped, tech: all.posts + all.notes, life: all.travels + all.dailies };
   }
 
   /** 모든 태그와 부모·글 수 (트리 순, 안 쓰이는 태그 포함 — 화면이 total로 거름) */

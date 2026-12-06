@@ -30,7 +30,7 @@ export interface PostInput {
 /** 새 글 입력: 내용 + 종류 (설계 17, 안 보내면 글) */
 export type NewPostInput = PostInput & { kind: PostKind };
 
-const KIND_MESSAGE = "종류는 글(post), 노트(note), 여행(travel) 중 하나예요";
+const KIND_MESSAGE = "종류는 글(post), 노트(note), 여행(travel), 일상(daily) 중 하나예요";
 
 /** 종류 검사 (설계 17·27). 문제가 있으면 ValidationError */
 export function validateKind(raw: unknown): PostKind {

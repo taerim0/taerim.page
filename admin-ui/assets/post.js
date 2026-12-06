@@ -149,18 +149,18 @@ function idFromPath() {
   return match ? Number(match[1]) : null;
 }
 
-/** @typedef {"post" | "note" | "travel"} Kind 글 종류 (설계 17·27) */
+/** @typedef {"post" | "note" | "travel" | "daily"} Kind 글 종류 (설계 17·27·29) */
 /** @param {unknown} value @returns {Kind} */
-const asKind = (value) => (value === "note" || value === "travel" ? value : "post");
-/** 글 종류. 새 글은 주소 ?kind=note·travel이면 그 종류로 시작 @type {Kind} */
+const asKind = (value) => (value === "note" || value === "travel" || value === "daily" ? value : "post");
+/** 글 종류. 새 글은 주소 ?kind=note·travel·daily면 그 종류로 시작 @type {Kind} */
 let kind = asKind(new URLSearchParams(location.search).get("kind"));
 /** 종류 이름 */
-const KIND_LABELS = { post: "글", note: "노트", travel: "여행" };
+const KIND_LABELS = { post: "글", note: "노트", travel: "여행", daily: "일상" };
 /** 종류의 쪽 (설계 27): 여행만 Life @param {Kind} k @returns {"tech" | "life"} */
-const sideOf = (k) => (k === "travel" ? "life" : "tech");
+const sideOf = (k) => (k === "travel" || k === "daily" ? "life" : "tech");
 const SIDE_LABELS = { tech: "Tech", life: "Life" };
 /** 종류의 공개 주소 @param {Kind} k @param {number} id */
-const pathOf = (k, id) => `${k === "note" ? "/notes" : k === "travel" ? "/travel" : "/posts"}/${id}`;
+const pathOf = (k, id) => `${{ post: "/posts", note: "/notes", travel: "/travel", daily: "/daily" }[k]}/${id}`;
 /** 공개 주소 (지금 종류) */
 const publicPath = (/** @type {number} */ id) => pathOf(kind, id);
 

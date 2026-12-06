@@ -177,6 +177,7 @@ export class MemoryPostRepository implements PostRepository {
       posts: live.filter((post) => (post.kind ?? "post") === "post").length,
       notes: live.filter((post) => post.kind === "note").length,
       travels: live.filter((post) => post.kind === "travel").length,
+      dailies: live.filter((post) => post.kind === "daily").length,
       edited: live.filter((post) => this.#drafts.has(post.id)).length,
     };
   }

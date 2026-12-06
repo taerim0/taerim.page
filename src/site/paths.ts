@@ -18,9 +18,23 @@ export function travelPath(id: number): string {
   return `${TRAVEL_PATH}/${id}`;
 }
 
-/** 글·노트·여행 그 종류의 주소 (설계 17·27). 종류가 없으면 글 */
-export function entryPath(post: { id: number; kind?: "post" | "note" | "travel" }): string {
-  return post.kind === "note" ? notePath(post.id) : post.kind === "travel" ? travelPath(post.id) : postPath(post.id);
+/** 일상 주소 (설계 29). 예) 42 → "/daily/42" */
+export function dailyPath(id: number): string {
+  return `${DAILY_PATH}/${id}`;
+}
+
+/** 글·노트·여행·일상 그 종류의 주소 (설계 17·27·29). 종류가 없으면 글 */
+export function entryPath(post: { id: number; kind?: "post" | "note" | "travel" | "daily" }): string {
+  switch (post.kind) {
+    case "note":
+      return notePath(post.id);
+    case "travel":
+      return travelPath(post.id);
+    case "daily":
+      return dailyPath(post.id);
+    default:
+      return postPath(post.id);
+  }
 }
 
 /**
@@ -38,8 +52,11 @@ export const POSTS_PATH = "/posts";
 /** 노트 목록 주소 (설계 17) */
 export const NOTES_PATH = "/notes";
 
-/** 여행 목록 주소 (설계 27, 공개 페이지는 3단계) */
+/** 여행 목록 주소 (설계 27·29) */
 export const TRAVEL_PATH = "/travel";
+
+/** 일상 목록 주소 (설계 29) */
+export const DAILY_PATH = "/daily";
 
 /** 프로젝트 목록 주소 (설계 18) */
 export const PROJECTS_PATH = "/projects";
@@ -49,11 +66,11 @@ export function projectPath(id: number): string {
   return `${PROJECTS_PATH}/${id}`;
 }
 
-/** 태그 갈래 (설계 19): 탭 안의 태그는 그 탭 것만 */
-export type TagScope = "posts" | "notes" | "projects";
+/** 태그 갈래 (설계 19, 29): 탭 안의 태그는 그 탭 것만 */
+export type TagScope = "posts" | "notes" | "projects" | "travel" | "daily";
 
 /** 갈래의 목록 주소 */
-export const SCOPE_PATHS: Readonly<Record<TagScope, string>> = { posts: POSTS_PATH, notes: NOTES_PATH, projects: PROJECTS_PATH };
+export const SCOPE_PATHS: Readonly<Record<TagScope, string>> = { posts: POSTS_PATH, notes: NOTES_PATH, projects: PROJECTS_PATH, travel: TRAVEL_PATH, daily: DAILY_PATH };
 
 /** 탭 안 태그 페이지 (설계 19). 예) ("posts", "개발") → "/posts/tags/개발". 모두 보기는 tagPath */
 export function scopedTagPath(scope: TagScope, tag: string): string {

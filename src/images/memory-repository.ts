@@ -29,7 +29,7 @@ export class MemoryImageRepository implements ImageRepository {
       .sort((a, b) => (a.createdAt === b.createdAt ? (a.name < b.name ? -1 : 1) : a.createdAt < b.createdAt ? -1 : 1));
   }
 
-  async delete(name: string): Promise<boolean> {
-    return this.#images.delete(name);
+  async deleteMany(names: readonly string[]): Promise<void> {
+    for (const name of names) this.#images.delete(name);
   }
 }

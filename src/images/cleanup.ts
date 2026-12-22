@@ -53,6 +53,9 @@ function ownerKey(owner: ImageOwner): string {
 /** 지울 수 없는 기간 (올린 뒤) */
 export const RECENT_UPLOAD_MS = 24 * 60 * 60 * 1000;
 
+/** 한 묶음에 지우는 수. 묶음마다 쓰임을 다시 확인한다 */
+export const DELETE_CHUNK = 10;
+
 /** 정리 화면의 이미지 한 장 */
 export interface CleanupImage extends ImageInfo {
   usedBy: ImageOwner[];
@@ -94,19 +97,24 @@ export class ImageCleanupService {
 
   /**
    * 고른 이미지 지우기. 지우는 순간 쓰임을 다시 계산한다 (그새 글에 넣었을 수도 있으므로).
-   * R2 파일 먼저 → D1 행 (파일만 지워지고 행이 남으면 다음 정리 때 다시 지울 수 있게)
+   * 많이 지우면 오래 걸려서 DELETE_CHUNK개마다 쓰임을 다시 읽는다 (지우는 동안 글에 넣은 이미지를 남기게).
+   * 묶음마다 R2 파일 먼저 → D1 행 (파일만 지워지고 행이 남으면 다음 정리 때 다시 지울 수 있게)
    */
   async delete(names: readonly string[]): Promise<DeleteResult> {
     const byName = new Map((await this.list()).map((image) => [image.name, image]));
     const result: DeleteResult = { deleted: [], kept: [] };
-    for (const name of new Set(names)) {
-      if (!byName.get(name)?.deletable) {
-        result.kept.push(name);
-        continue;
-      }
-      await this.#store.delete(name);
-      await this.#images.delete(name);
-      result.deleted.push(name);
+    const targets: string[] = [];
+    for (const name of new Set(names)) (byName.get(name)?.deletable ? targets : result.kept).push(name);
+
+    for (let start = 0; start < targets.length; start += DELETE_CHUNK) {
+      // 첫 묶음은 방금 list()에서 확인함
+      const uses = start === 0 ? null : findUses(await this.#uses.texts());
+      const chunk: string[] = [];
+      for (const name of targets.slice(start, start + DELETE_CHUNK)) (uses?.has(name) ? result.kept : chunk).push(name);
+      if (chunk.length === 0) continue;
+      for (const name of chunk) await this.#store.delete(name);
+      await this.#images.deleteMany(chunk);
+      result.deleted.push(...chunk);
     }
     return result;
   }

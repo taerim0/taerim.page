@@ -60,9 +60,8 @@ export class D1ImageRepository implements ImageRepository {
     return results.map(toImageInfo);
   }
 
-  async delete(name: string): Promise<boolean> {
-    const result = await this.#db.prepare("DELETE FROM images WHERE name = ?").bind(name).run();
-    return result.meta.changes > 0;
+  async deleteMany(names: readonly string[]): Promise<void> {
+    await this.#db.prepare("DELETE FROM images WHERE name IN (SELECT value FROM json_each(?))").bind(JSON.stringify(names)).run();
   }
 }
 

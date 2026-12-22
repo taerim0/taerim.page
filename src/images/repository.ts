@@ -18,6 +18,6 @@ export interface ImageRepository {
   getMany(names: readonly string[]): Promise<ImageInfo[]>;
   /** 모든 이미지 (정리 화면, 설계 11-16). 오래된 순, 같으면 이름순 */
   list(): Promise<ImageInfo[]>;
-  /** 지우기. 지웠으면 true */
-  delete(name: string): Promise<boolean>;
+  /** 여러 개를 한 번에 지우기. 없는 이름은 무시 */
+  deleteMany(names: readonly string[]): Promise<void>;
 }

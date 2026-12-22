@@ -205,6 +205,18 @@ export class D1PostRepository implements PostRepository {
     return this.get(id);
   }
 
+  async unpublish(id: number, at: string): Promise<Post | null> {
+    const result = await this.#db
+      .prepare(
+        `UPDATE posts SET status = 'draft', updated_at = ?
+         WHERE id = ? AND deleted_at IS NULL AND status = 'published'
+           AND NOT EXISTS (SELECT 1 FROM post_drafts d WHERE d.post_id = posts.id)`,
+      )
+      .bind(at, id)
+      .run();
+    return result.meta.changes > 0 ? this.get(id) : null;
+  }
+
   async moveToTrash(id: number, at: string): Promise<boolean> {
     const result = await this.#db
       .prepare("UPDATE posts SET deleted_at = ? WHERE id = ? AND deleted_at IS NULL")
@@ -251,11 +263,11 @@ export class D1PostRepository implements PostRepository {
   }
 
   async saveDraft(draft: PostDraft): Promise<boolean> {
-    // 글이 있고 휴지통이 아닐 때만 넣는다. 이미 작업본이 있으면 덮어쓴다.
+    // 공개 글이고 휴지통이 아닐 때만 넣는다. 이미 작업본이 있으면 덮어쓴다.
     const result = await this.#db
       .prepare(
         `INSERT INTO post_drafts (post_id, title, body, summary, thumbnail, tags, updated_at)
-         SELECT ?, ?, ?, ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM posts WHERE id = ? AND deleted_at IS NULL)
+         SELECT ?, ?, ?, ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM posts WHERE id = ? AND deleted_at IS NULL AND status = 'published')
          ON CONFLICT (post_id) DO UPDATE SET
            title = excluded.title, body = excluded.body, summary = excluded.summary,
            thumbnail = excluded.thumbnail, tags = excluded.tags, updated_at = excluded.updated_at`,
@@ -352,12 +364,26 @@ export class D1PostRepository implements PostRepository {
     return results.map((row) => ({ name: row.name, parent: row.parent, side: row.side })).sort((a, b) => compareTagNames(a.name, b.name));
   }
 
-  async setTagParent(name: string, parent: string | null, side: Side): Promise<void> {
+  async setTagParent(name: string, parent: string | null, side: Side): Promise<boolean> {
     const names = JSON.stringify(parent === null ? [name] : [name, parent]);
-    await this.#db.batch([
+    // up = 새 부모와 그 위 태그들. 이 태그가 거기 있으면 순환이라 바꾸지 않는다 (parent가 null이면 up이 비어서 늘 바뀜)
+    const [, updated] = await this.#db.batch([
       this.#db.prepare("INSERT OR IGNORE INTO tags (name, side) SELECT value, ? FROM json_each(?)").bind(side, names),
-      this.#db.prepare("UPDATE tags SET parent_id = (SELECT id FROM tags WHERE name = ?) WHERE name = ?").bind(parent, name),
+      this.#db
+        .prepare(
+          `UPDATE tags SET parent_id = (SELECT id FROM tags WHERE name = ?)
+           WHERE name = ? AND id NOT IN (
+             WITH RECURSIVE up(id) AS (
+               SELECT id FROM tags WHERE name = ?
+               UNION
+               SELECT t.parent_id FROM tags t JOIN up ON t.id = up.id WHERE t.parent_id IS NOT NULL
+             )
+             SELECT id FROM up
+           )`,
+        )
+        .bind(parent, name, parent),
     ]);
+    return (updated?.meta.changes ?? 0) > 0;
   }
 
   async setTagSide(name: string, side: Side): Promise<void> {

@@ -101,6 +101,14 @@ export class MemoryPostRepository implements PostRepository {
     return structuredClone(post);
   }
 
+  async unpublish(id: number, at: string): Promise<Post | null> {
+    const post = this.#activePost(id);
+    if (!post || post.status !== "published" || this.#drafts.has(id)) return null;
+    post.status = "draft";
+    post.updatedAt = at;
+    return structuredClone(post);
+  }
+
   async moveToTrash(id: number, at: string): Promise<boolean> {
     const post = this.#activePost(id);
     if (!post) return false;
@@ -142,7 +150,7 @@ export class MemoryPostRepository implements PostRepository {
   }
 
   async saveDraft(draft: PostDraft): Promise<boolean> {
-    if (!this.#activePost(draft.postId)) return false;
+    if (this.#activePost(draft.postId)?.status !== "published") return false;
     this.#drafts.set(draft.postId, { ...structuredClone(draft), tags: sortTagNames(draft.tags) });
     return true;
   }
@@ -196,10 +204,17 @@ export class MemoryPostRepository implements PostRepository {
     return sortTagNames([...names]).map((name) => ({ name, parent: this.#tagParents.get(name) ?? null, side: this.#tagSides.get(name) ?? "tech" }));
   }
 
-  async setTagParent(name: string, parent: string | null, side: Side): Promise<void> {
+  async setTagParent(name: string, parent: string | null, side: Side): Promise<boolean> {
     await this.ensureTags(parent === null ? [name] : [name, parent], side);
+    // 확인과 저장 사이에 await가 없어서 "한 번에" 처리된다
+    const seen = new Set<string>();
+    for (let up = parent; up !== null && !seen.has(up); up = this.#tagParents.get(up) ?? null) {
+      if (up === name) return false;
+      seen.add(up);
+    }
     if (parent !== null && !this.#tagParents.has(parent)) this.#tagParents.set(parent, null);
     this.#tagParents.set(name, parent);
+    return true;
   }
 
   async setTagSide(name: string, side: Side): Promise<void> {

@@ -69,6 +69,12 @@ export interface PostRepository {
   /** 글을 고친다. 넣은 값만 바뀐다. 없거나 휴지통에 있으면 null */
   update(id: number, changes: PostChanges): Promise<Post | null>;
 
+  /**
+   * 공개 글을 초안으로. 작업본이 없는지 확인과 상태 바꾸기를 **한 번에** 한다 (그 사이에 작업본이 저장되지 않게).
+   * @returns 바뀐 글. 없거나 휴지통에 있거나 공개 글이 아니거나 작업본이 있으면 null
+   */
+  unpublish(id: number, at: string): Promise<Post | null>;
+
   /** 휴지통에 넣는다. 옮겼으면 true, 없거나 이미 휴지통이면 false */
   moveToTrash(id: number, at: string): Promise<boolean>;
 
@@ -90,7 +96,7 @@ export interface PostRepository {
   /** 작업본. 없으면 null */
   getDraft(postId: number): Promise<PostDraft | null>;
 
-  /** 작업본을 저장한다(있으면 덮어쓴다). 글이 없거나 휴지통에 있으면 false */
+  /** 작업본을 저장한다(있으면 덮어쓴다). 공개 글만 작업본을 가진다: 글이 없거나 휴지통에 있거나 초안이면 false */
   saveDraft(draft: PostDraft): Promise<boolean>;
 
   /** 작업본을 버린다. 버렸으면 true, 없었으면 false */
@@ -118,9 +124,10 @@ export interface PostRepository {
 
   /**
    * 태그의 부모를 정한다. null이면 맨 위로. 없는 태그는 side 쪽으로 새로 만든다.
-   * 순환·쪽 검사는 부르는 쪽(서비스)이 한다
+   * 쪽 검사는 부르는 쪽(서비스)이 한다. 순환 확인은 저장과 **한 번에** 한다 (동시에 서로를 부모로 정해도 하나만 되게)
+   * @returns 정했으면 true, 순환이 생겨서 안 바꿨으면 false
    */
-  setTagParent(name: string, parent: string | null, side: Side): Promise<void>;
+  setTagParent(name: string, parent: string | null, side: Side): Promise<boolean>;
 
   /**
    * 없는 태그를 side 쪽으로 만들어 둔다 (있는 태그는 그대로, 설계 27).

@@ -109,9 +109,8 @@ export class PostService {
       if (tag === "" || !isAllowedTag(tag)) throw new ValidationError([{ field: "tags", message: `${TAG_CHARS_MESSAGE}: ${tag}` }]);
     }
     const tags = await this.#repo.listTagParents();
-    if (parent !== null && new TagTree(tags).wouldCycle(name, parent)) {
-      throw new ConflictError(`#${parent}은(는) #${name}의 하위 태그라서 상위로 둘 수 없어요`);
-    }
+    const cycle = () => new ConflictError(`#${parent}은(는) #${name}의 하위 태그라서 상위로 둘 수 없어요`);
+    if (parent !== null && new TagTree(tags).wouldCycle(name, parent)) throw cycle();
     // 부모와 자식은 같은 쪽 (설계 27). 새로 생기는 태그는 있는 쪽을 따라감, 둘 다 없으면 newSide(편집 중인 글의 쪽, 설계 28) 또는 Tech
     const sides = new Map(tags.map((tag) => [tag.name, tag.side]));
     const nameSide = sides.get(name);
@@ -119,7 +118,8 @@ export class PostService {
     if (parent !== null && nameSide !== undefined && parentSide !== undefined && nameSide !== parentSide) {
       throw new ConflictError(`#${name}은(는) ${SIDE_LABELS[nameSide]} 태그, #${parent}은(는) ${SIDE_LABELS[parentSide]} 태그라서 위아래로 둘 수 없어요`);
     }
-    await this.#repo.setTagParent(name, parent, nameSide ?? parentSide ?? newSide ?? "tech");
+    // 위에서 확인한 뒤 다른 요청이 트리를 바꿨을 수 있어서 저장소가 저장할 때 한 번 더 본다
+    if (!(await this.#repo.setTagParent(name, parent, nameSide ?? parentSide ?? newSide ?? "tech"))) throw cycle();
     return this.listTags();
   }
 
@@ -192,25 +192,22 @@ export class PostService {
     if (patch.tags !== undefined) await this.#prepareTags(patch.tags, post.kind ?? "post");
     const at = this.#timestamp();
 
-    if (post.status === "draft") {
-      const updated = await this.#repo.update(id, { ...patch, updatedAt: at });
-      if (!updated) throw notFound();
-      return { savedTo: "post", post: updated };
+    if (post.status === "published") {
+      const base = (await this.#repo.getDraft(id)) ?? post;
+      const draft: PostDraft = {
+        postId: id,
+        title: base.title,
+        body: base.body,
+        summary: base.summary,
+        thumbnail: base.thumbnail,
+        tags: base.tags,
+        ...patch,
+        updatedAt: at,
+      };
+      if (await this.#repo.saveDraft(draft)) return { savedTo: "draft", draft };
+      // 저장하는 사이에 비공개(초안)로 바뀜 → 아래에서 글에 바로 저장. 휴지통으로 갔으면 update가 null
     }
-
-    const base = (await this.#repo.getDraft(id)) ?? post;
-    const draft: PostDraft = {
-      postId: id,
-      title: base.title,
-      body: base.body,
-      summary: base.summary,
-      thumbnail: base.thumbnail,
-      tags: base.tags,
-      ...patch,
-      updatedAt: at,
-    };
-    if (!(await this.#repo.saveDraft(draft))) throw notFound();
-    return { savedTo: "draft", draft };
+    return { savedTo: "post", post: await this.#updateOrThrow(id, { ...patch, updatedAt: at }) };
   }
 
   /**
@@ -248,10 +245,10 @@ export class PostService {
   async unpublish(id: number): Promise<Post> {
     const post = await this.#requirePost(id);
     if (post.status !== "published") throw new ConflictError("공개된 글이 아니에요");
-    if (await this.#repo.getDraft(id)) {
-      throw new ConflictError("수정 중인 작업본이 있어요. 먼저 반영하거나 버려 주세요");
-    }
-    return this.#updateOrThrow(id, { status: "draft", updatedAt: this.#timestamp() });
+    const updated = await this.#repo.unpublish(id, this.#timestamp());
+    if (updated) return updated;
+    await this.#requirePost(id); // 그 사이에 휴지통으로 갔으면 NotFoundError
+    throw new ConflictError("수정 중인 작업본이 있어요. 먼저 반영하거나 버려 주세요");
   }
 
   /** 수정본 반영: 작업본을 공개본에 덮어쓴다. */

@@ -293,7 +293,7 @@ export const projectsApi = {
 /** 임베드 카드 정보 (설계 13-9). 임베드 대상이 아니면 ApiError(not_found) */
 export const embedsApi = {
   /** @param {string} url @returns {Promise<import("../../src/embeds/types.ts").EmbedInfo>} */
-  get: (url) => request("GET", `/embeds?url=${encodeURIComponent(url)}`),
+  get: (url) => request("POST", "/embeds", { url }),
 };
 
 /** 공개 사이트 배포 (GitHub Actions) */

@@ -237,10 +237,14 @@ export function createApiRoutes({ service, render, deploy, images, cleanup, tran
   });
 
   // ── 임베드 (설계 13-9) ──────────────────────────────
-  /** 카드 정보: 저장된 게 새것이면 그대로, 아니면 받아서 저장. 임베드 대상 주소가 아니면 404 */
-  api.get("/embeds", async (c) => {
+  /**
+   * 카드 정보 { url }: 저장된 게 새것이면 그대로, 아니면 받아서 저장. 임베드 대상 주소가 아니면 404
+   * 외부 요청·저장이 일어나므로 GET이 아니라 POST (GET은 출처 확인을 거치지 않아 다른 사이트가 부를 수 있음)
+   */
+  api.post("/embeds", async (c) => {
     if (!embeds) throw new HttpError("unavailable", "임베드 기능이 설정되지 않았어요");
-    const info = await embeds.get(c.req.query("url") ?? "");
+    const body = (await readJson(c)) as { url?: unknown } | null;
+    const info = await embeds.get(typeof body?.url === "string" ? body.url : "");
     if (!info) throw new HttpError("not_found", "임베드할 수 없는 주소예요 (http·https만)");
     return c.json(info);
   });

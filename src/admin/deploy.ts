@@ -83,7 +83,12 @@ export function githubDeployTrigger(options: GitHubDeployOptions): DeployTrigger
 
     async latest() {
       const response = await call(`${base}/runs?per_page=1&branch=${encodeURIComponent(ref)}`, { method: "GET" });
-      const data = (await response.json()) as { workflow_runs?: GitHubRun[] };
+      let data: { workflow_runs?: GitHubRun[] };
+      try {
+        data = (await response.json()) as { workflow_runs?: GitHubRun[] };
+      } catch {
+        throw new DeployError("GitHub 응답을 읽지 못했어요");
+      }
       const run = data.workflow_runs?.[0];
       return run ? { status: run.status, conclusion: run.conclusion, createdAt: run.created_at, url: run.html_url } : null;
     },

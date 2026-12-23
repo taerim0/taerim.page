@@ -1,7 +1,7 @@
 import { MAX_PAGE_SIZE } from "../posts/repository.ts";
 import { KINDS_OF_SIDE, POST_KINDS, TAG_SIDES } from "../posts/types.ts";
 import type { PostKind, PostListFilter, PostStatus, Side } from "../posts/types.ts";
-import { LIMITS, normalizeTag, normalizeTags } from "../posts/validation.ts";
+import { charCount, LIMITS, normalizeTag, normalizeTags } from "../posts/validation.ts";
 import { HttpError } from "./http-errors.ts";
 
 const STATUSES: readonly PostStatus[] = ["draft", "published"];
@@ -65,7 +65,7 @@ export function parseListQuery(params: URLSearchParams): PostListFilter {
   }
   const q = value(params, "q")?.trim();
   if (q) {
-    if (q.length > MAX_QUERY_LENGTH) throw badRequest(`q는 ${MAX_QUERY_LENGTH}자까지예요`);
+    if (charCount(q) > MAX_QUERY_LENGTH) throw badRequest(`q는 ${MAX_QUERY_LENGTH}자까지예요`);
     filter.q = q;
   }
 

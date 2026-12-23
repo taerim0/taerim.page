@@ -29,6 +29,8 @@ const META_FIELDS = /** @type {const} */ (["summary", "startedOn", "endedOn", "s
 /** 서버 제한과 같게 (src/projects/projects.ts PROJECT_LIMITS) */
 const LIMITS = { title: 100, summary: 200, body: 50000 };
 const TAG_COUNT = 30;
+/** 서버에 보내는 칸 전부 (currentInput과 같게) */
+const PROJECT_KEYS = /** @type {const} */ (["title", "summary", "thumbnail", "startedOn", "endedOn", "status", "repoUrl", "siteUrl", "body", "tags", "visible"]);
 /** 많이 쓴 태그 제안 수 */
 const SUGGEST_COUNT = 8;
 const PREVIEW_PREF_KEY = "project-preview";
@@ -91,21 +93,32 @@ function currentInput() {
   };
 }
 
-/** 칸 채우기 @param {Project | null} project */
-function fill(project) {
+/**
+ * 칸 채우기
+ * @param {Project | null} project
+ * @param {ProjectInput} [sent] 저장할 때 보낸 값. 있으면 저장하는 동안 또 고친 칸은 건드리지 않음
+ */
+function fill(project, sent) {
   current = project;
-  inputs.title.value = project?.title ?? "";
-  inputs.summary.value = project?.summary ?? "";
-  inputs.startedOn.value = project?.startedOn ?? thisMonth();
-  inputs.endedOn.value = project?.endedOn ?? "";
-  inputs.status.value = project?.status ?? "active";
-  inputs.repoUrl.value = project?.repoUrl ?? "";
-  inputs.siteUrl.value = project?.siteUrl ?? "";
-  inputs.thumbnail.value = project?.thumbnail ?? "";
-  body.value = project?.body ?? "";
-  visibleBox.checked = project?.visible ?? true;
-  tags = [...(project?.tags ?? [])];
-  saved = snapshot();
+  const now = currentInput();
+  const touched = sent ? PROJECT_KEYS.filter((key) => JSON.stringify(now[key]) !== JSON.stringify(sent[key])) : [];
+  /** @param {keyof ProjectInput} key @param {() => void} set */
+  const put = (key, set) => {
+    if (!touched.includes(key)) set();
+  };
+  put("title", () => (inputs.title.value = project?.title ?? ""));
+  put("summary", () => (inputs.summary.value = project?.summary ?? ""));
+  put("startedOn", () => (inputs.startedOn.value = project?.startedOn ?? thisMonth()));
+  put("endedOn", () => (inputs.endedOn.value = project?.endedOn ?? ""));
+  put("status", () => (inputs.status.value = project?.status ?? "active"));
+  put("repoUrl", () => (inputs.repoUrl.value = project?.repoUrl ?? ""));
+  put("siteUrl", () => (inputs.siteUrl.value = project?.siteUrl ?? ""));
+  put("thumbnail", () => (inputs.thumbnail.value = project?.thumbnail ?? ""));
+  put("body", () => (body.value = project?.body ?? ""));
+  put("visible", () => (visibleBox.checked = project?.visible ?? true));
+  put("tags", () => (tags = [...(project?.tags ?? [])]));
+  // 또 고친 칸은 서버 값을 저장된 값으로 쳐서 "저장 안 됨"으로 남김
+  saved = JSON.stringify({ ...currentInput(), ...Object.fromEntries(touched.map((key) => [key, project?.[key] ?? null])) });
   $("saved-at").textContent = project ? `저장 ${formatDateTime(project.updatedAt)}` : "새 프로젝트";
   deleteButton.hidden = project === null;
   document.title = `${project ? project.title : "새 프로젝트"} · taerim.page 관리자`;
@@ -331,9 +344,10 @@ async function save() {
   clearErrors();
   try {
     const created = current === null;
-    const result = current ? await projectsApi.update(current.id, currentInput()) : await projectsApi.create(currentInput());
+    const sent = currentInput();
+    const result = current ? await projectsApi.update(current.id, sent) : await projectsApi.create(sent);
     projects = [result, ...projects.filter((project) => project.id !== result.id)];
-    fill(result);
+    fill(result, sent);
     if (created) history.replaceState(null, "", `/projects/edit/${result.id}`);
     notify("저장했어요. 배포하면 공개 사이트에 반영돼요", "info");
   } catch (error) {

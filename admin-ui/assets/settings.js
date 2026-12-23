@@ -44,13 +44,19 @@ function currentSettings() {
 const snapshot = () => Object.fromEntries(FIELDS.map((field) => [field, inputs[field]?.value.trim() ?? ""]));
 const isDirty = () => FIELDS.some((field) => (inputs[field]?.value.trim() ?? "") !== (saved[field] ?? ""));
 
-/** @param {SiteSettings} settings @param {string | null} updatedAt */
-function fill(settings, updatedAt) {
+/**
+ * 칸 채우기
+ * @param {SiteSettings} settings @param {string | null} updatedAt
+ * @param {Record<string, string>} [sent] 저장할 때 보낸 칸 값. 있으면 저장하는 동안 또 고친 칸은 건드리지 않음
+ */
+function fill(settings, updatedAt, sent) {
+  const now = snapshot();
   for (const field of FIELDS) {
+    const value = settings[field] ?? "";
     const input = inputs[field];
-    if (input) input.value = settings[field] ?? "";
+    if (input && (!sent || now[field] === sent[field])) input.value = value;
+    saved[field] = value.trim();
   }
-  saved = snapshot();
   $("saved-at").textContent = updatedAt ? `저장 ${formatDateTime(updatedAt)}` : "아직 저장한 적 없음 (기본값)";
   refresh();
 }
@@ -102,9 +108,10 @@ async function save() {
   busy = true;
   refresh();
   clearErrors();
+  const sent = snapshot();
   try {
     const result = await settingsApi.save(currentSettings());
-    fill(result.settings, result.updatedAt);
+    fill(result.settings, result.updatedAt, sent);
     notify("저장했어요. 배포하면 공개 사이트에 반영돼요", "info");
   } catch (error) {
     showError(error);

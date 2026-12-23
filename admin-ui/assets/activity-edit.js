@@ -83,13 +83,18 @@ function currentInput() {
 /**
  * 칸 채우기
  * @param {Activity | null} activity 고칠 활동 (새 활동면 null)
- * @param {Partial<Record<typeof FIELDS[number], string | null>>} [draft] 새 활동에 미리 넣을 값 (복제)
+ * @param {{ draft?: Partial<Record<typeof FIELDS[number], string | null>>, sent?: Record<string, string> }} [options]
+ *   draft: 새 활동에 미리 넣을 값 (복제). 활동을 통째로 줘도 칸에 있는 것만 씀
+ *   sent: 저장할 때 보낸 칸 값. 있으면 저장하는 동안 또 고친 칸은 건드리지 않음
  */
-function fill(activity, draft) {
+function fill(activity, { draft, sent } = {}) {
   current = activity;
-  for (const field of FIELDS) inputs[field].value = activity?.[field] ?? "";
-  if (!activity) inputs.date.value = today();
-  saved = snapshot();
+  for (const field of FIELDS) {
+    const value = activity?.[field] ?? (field === "date" ? today() : "");
+    const untouched = !sent || inputs[field].value === sent[field];
+    if (untouched) inputs[field].value = value;
+    saved[field] = untouched ? inputs[field].value : value;
+  }
   if (draft) for (const field of FIELDS) if (field !== "date") inputs[field].value = draft[field] ?? "";
   $("saved-at").textContent = activity ? `저장 ${formatDateTime(activity.updatedAt)}` : draft ? "새 활동 (복제)" : "새 활동";
   deleteButton.hidden = activity === null;
@@ -264,11 +269,12 @@ async function save() {
   busy = true;
   refresh();
   clearErrors();
+  const sent = snapshot();
   try {
     const result = current ? await activitiesApi.update(current.id, currentInput()) : await activitiesApi.create(currentInput());
     const created = current === null;
     activities = [result, ...activities.filter((activity) => activity.id !== result.id)];
-    fill(result);
+    fill(result, { sent });
     if (created) history.replaceState(null, "", `/activities/edit/${result.id}`);
     notify("저장했어요. 배포하면 공개 사이트에 반영돼요", "info");
   } catch (error) {
@@ -305,7 +311,7 @@ async function remove() {
 function duplicate() {
   if (!current || busy) return;
   const draft = Object.fromEntries(FIELDS.map((field) => [field, inputs[field].value]));
-  fill(null, draft);
+  fill(null, { draft });
   history.replaceState(null, "", "/activities/new");
   inputs.title.focus();
   notify("복제했어요. 저장하면 새 활동이 생겨요", "info");
@@ -329,7 +335,7 @@ async function load() {
     fill(activity);
   } else {
     const source = activities.find((item) => item.id === from);
-    fill(null, source ?? undefined);
+    fill(null, { draft: source });
     if (source) history.replaceState(null, "", "/activities/new");
   }
   $("loading").hidden = true;

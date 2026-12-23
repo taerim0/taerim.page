@@ -58,6 +58,8 @@ export interface BuildInput {
   views?: ReadonlyMap<number, number>;
   /** 통계 잔디의 GitHub 날짜별 기여 수 (설계 15-9). 없으면(못 받음·설정 없음) GitHub 없이 */
   github?: ReadonlyMap<string, number> | null;
+  /** 압축한 방문자 스크립트 (설계 31, scripts/site-script.ts). 모든 페이지의 <head>에. 없으면 스크립트 없이 */
+  siteScript?: string;
   /** 빌드한 날 (한국 날짜 YYYY-MM-DD, 통계의 "오늘"). 없으면 지금 */
   today?: string;
 }
@@ -83,8 +85,8 @@ export function applySettings(site: SiteConfig, settings: SiteSettings | undefin
   };
 }
 
-export async function buildSite({ site: baseSite, settings, activities = [], projects = [], posts, translations = [], images = [], tagParents = [], views, github = null, today = formatDate(new Date().toISOString(), SOURCE_LOCALE) }: BuildInput): Promise<Map<string, string>> {
-  const site = applySettings(baseSite, settings);
+export async function buildSite({ site: baseSite, settings, activities = [], projects = [], posts, translations = [], images = [], tagParents = [], views, github = null, siteScript, today = formatDate(new Date().toISOString(), SOURCE_LOCALE) }: BuildInput): Promise<Map<string, string>> {
+  const site = { ...applySettings(baseSite, settings), script: siteScript };
   const imageSizes = imageSizeMap(images);
   const tree = new TagTree(tagParents);
   // 글의 태그 = 직접 고른 태그 + 상위 태그 (트리 순). 이후 목록·태그 페이지·개수·RSS가 모두 이걸로 → #개발 목록에 #react 글도

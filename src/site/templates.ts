@@ -3,7 +3,7 @@
  *
  * - Hono `html` 태그 템플릿: ${…}로 넣는 값은 자동으로 이스케이프된다 (제목에 <b>가 있어도 글자로)
  * - 본문만 `raw(…)`: 렌더러가 HTML을 막고 안전하게 만든 결과이기 때문
- * - 방문자 화면의 JS는 작은 스크립트 하나뿐: 언어 기억(설계 12-11) + 코드 복사(설계 13-6) — i18n.ts의 SITE_SCRIPT
+ * - 방문자 화면의 JS는 작은 스크립트 하나뿐: 언어 기억(설계 12-11) + 코드 복사(설계 13-6) — client/main.ts (빌드가 압축해 넘겨줌, 설계 31)
  * - 요소에 id를 쓰지 않고 class만 쓴다 → 본문 제목 id(#설치-하기 등)와 겹치지 않게
  * - 언어(locale): 화면 글자는 i18n.ts 사전에서, 주소는 localizedPath로. 생략하면 한국어
  * - 꾸미기는 나중(UI/UX 단계). 지금은 구조와 의미만
@@ -20,7 +20,7 @@ import type { LifeKind, Post, TagCount } from "../posts/types.ts";
 import type { ArchiveActivity, ArchiveYear } from "./archive.ts";
 import type { SiteStats } from "./stats.ts";
 import type { Project } from "../projects/projects.ts";
-import { formatDate, formatDay, SITE_SCRIPT, LOCALES, localizedPath, MESSAGES, SOURCE_LOCALE } from "./i18n.ts";
+import { formatDate, formatDay, LOCALES, localizedPath, MESSAGES, SOURCE_LOCALE } from "./i18n.ts";
 import type { Locale } from "./i18n.ts";
 import type { TagScope } from "./paths.ts";
 import type { ImageSize } from "./images.ts";
@@ -45,6 +45,8 @@ export interface SiteConfig {
   profile?: SiteSettings;
   /** 반응·댓글 (설계 2-1). 없으면 글 페이지에 댓글 칸 없음 */
   giscus?: GiscusConfig;
+  /** 방문자 스크립트 (설계 31): buildSite가 siteScript를 넣음. 없으면 스크립트 없는 페이지 */
+  script?: string;
 }
 
 /**
@@ -130,7 +132,7 @@ export function layout(props: LayoutProps): Html {
   <link rel="alternate" type="application/rss+xml" title="${site.name}" href="${localizedPath(locale, "/rss.xml")}">
   <link rel="stylesheet" href="/assets/site.css">
   ${props.math ? html`<link rel="stylesheet" href="${KATEX_CSS}">` : ""}
-  <script>${raw(SITE_SCRIPT)}</script>
+  ${site.script ? html`<script>${raw(site.script)}</script>` : ""}
   ${props.moduleScript ? html`<script type="module" src="${props.moduleScript}"></script>` : ""}
 </head>
 <body class="${props.bodyClass ?? "page-basic"}">
@@ -744,7 +746,7 @@ ${raw(bodyHtml)}
 
 /**
  * 태그 모음. 상하관계가 있으면 트리(들여쓴 목록)로 (설계 14). 개수는 그 태그 + 하위 태그 글 (중복 없이)
- * 위에 검색칸 (설계 26, 시안 G-1): 거르기는 방문자 스크립트(SITE_SCRIPT의 TS), 스크립트가 없으면 검색칸을 CSS로 숨김
+ * 위에 검색칸 (설계 26, 시안 G-1): 거르기는 방문자 스크립트(client/main.ts의 TS), 스크립트가 없으면 검색칸을 CSS로 숨김
  */
 export function tagsPage({ site, locale = SOURCE_LOCALE, tags, lifeTags = [], tree }: { site: SiteConfig; locale?: Locale; tags: TagCount[]; lifeTags?: TagCount[]; tree?: TagTree }): Html {
   const m = MESSAGES[locale];

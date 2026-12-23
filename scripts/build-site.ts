@@ -34,6 +34,7 @@ import { createMathRenderer } from "../src/markdown/katex.ts";
 import { embedUrls, setEmbedResolver, setMathRenderer } from "../src/markdown/index.ts";
 import type { EmbedView } from "../src/markdown/index.ts";
 import { copyKatex } from "./copy-katex.ts";
+import { bundleSiteScript } from "./site-script.ts";
 import { buildSite, kindRedirects } from "../src/site/build.ts";
 import { D1ActivityRepository } from "../src/activities/activities.ts";
 import { D1ProjectRepository } from "../src/projects/projects.ts";
@@ -262,7 +263,9 @@ async function main(): Promise<void> {
     const embeds = await readEmbeds(source, [...posts.map((p) => p.body), ...translations.map((t) => t.body), ...activityBodies, ...projects.map((p) => p.body)]);
     const views = await readViews(source);
     const github = await readGithub(settings.github);
-    const files = await buildSite({ site: SITE_CONFIG, settings, activities, projects, posts, translations, tagParents, views, github, images: images.map((image) => image.info) });
+    // 모든 페이지에 들어가는 방문자 스크립트 (설계 31)
+    const siteScript = await bundleSiteScript();
+    const files = await buildSite({ site: SITE_CONFIG, settings, activities, projects, posts, translations, tagParents, views, github, siteScript, images: images.map((image) => image.info) });
 
     // 지난 빌드의 파일(지운 글 등)이 남지 않게 통째로 비우고 다시 쓴다
     await rm(OUT_DIR, { recursive: true, force: true });

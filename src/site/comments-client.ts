@@ -12,7 +12,7 @@ import type { GiscusTheme } from "./comments.ts";
 const root = document.documentElement;
 const media = matchMedia("(prefers-color-scheme: dark)");
 
-/** 사이트 스크립트(SITE_SCRIPT)와 같은 규칙: data-theme이 있으면 그것, 없으면 기기 설정 */
+/** 사이트 스크립트(client/main.ts)와 같은 규칙: data-theme이 있으면 그것, 없으면 기기 설정 */
 function theme(): GiscusTheme {
   const chosen = root.getAttribute("data-theme");
   return chosen === "dark" || (chosen !== "light" && media.matches) ? "dark" : "light";

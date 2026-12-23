@@ -26,9 +26,6 @@ jobs:
   deploy:
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    env:
-      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -40,3 +37,7 @@ jobs:
       # wrangler.jsonc의 build 설정이 관리자 화면 번들(npm run build:admin)을 먼저 만든다
       - name: 배포 (admin.taerim.page)
         run: npx wrangler deploy
+        # 토큰은 쓰는 단계에만 (패키지 설치 단계에서는 안 보이게)
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}

@@ -33,12 +33,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
-      # 저장소 시크릿 (Settings > Secrets and variables > Actions)
-      # 토큰 권한: Workers 편집(Edit Cloudflare Workers 템플릿) + D1 편집(조회수 저장) + R2 읽기
-      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-      # 조회수 읽기 전용 (Account Analytics 읽기). 없으면 모으기 단계를 건너뜀
-      CLOUDFLARE_ANALYTICS_TOKEN: ${{ secrets.CLOUDFLARE_ANALYTICS_TOKEN }}
+      # 저장소 시크릿(Settings > Secrets and variables > Actions)은 쓰는 단계에만 준다 (패키지 설치 단계에서는 안 보이게)
+      # CLOUDFLARE_API_TOKEN 권한: Workers 편집(Edit Cloudflare Workers 템플릿) + D1 편집(조회수 저장) + R2 읽기
+      # 조회수 토큰이 있는지만 (true/false). 없으면 모으기 단계를 건너뜀
+      HAS_ANALYTICS_TOKEN: ${{ secrets.CLOUDFLARE_ANALYTICS_TOKEN != '' }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -50,13 +48,23 @@ jobs:
       - run: npm run typecheck
       # 실패해도 빌드는 계속 (지난 숫자로). 최근 3일을 덮어쓰므로 다음 날 채워짐
       - name: 조회수 모으기 (Web Analytics → 원격 D1)
-        if: env.CLOUDFLARE_ANALYTICS_TOKEN != ''
+        if: env.HAS_ANALYTICS_TOKEN == 'true'
         continue-on-error: true
         run: node scripts/collect-views.ts --remote
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          # 조회수 읽기 전용 (Account Analytics 읽기)
+          CLOUDFLARE_ANALYTICS_TOKEN: ${{ secrets.CLOUDFLARE_ANALYTICS_TOKEN }}
       - name: 빌드 (원격 D1 → dist/site)
         run: npm run build:site -- --remote
         env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           # 통계 잔디의 GitHub 기여 (설계 15-9). Actions가 원래 주는 토큰 — 새 비밀값 없음, 공개 기여만
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       - name: 배포 (taerim.page)
         run: npx wrangler deploy -c wrangler.site.jsonc
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}

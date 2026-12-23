@@ -79,10 +79,10 @@ let topLabels = [];
 const labelOf = (/** @type {Activity} */ activity) => activity.label || DEFAULT_LABEL;
 const hasEnglish = (/** @type {Activity} */ activity) => Boolean(activity.labelEn || activity.titleEn || activity.bodyEn);
 
-/** 내용 첫 줄 (Markdown 기호를 대충 걷어 냄) @param {string} body */
+/** 내용 첫 줄 (Markdown 기호를 대충 걷어 냄. 숫자는 "1. " 같은 목록 번호만) @param {string} body */
 function firstLine(body) {
   const line = body.split("\n").map((text) => text.trim()).find((text) => text !== "" && !text.startsWith("```")) ?? "";
-  return line.replace(/^[>#\-*\d.\s]+/, "").replace(/\[!\w+\][+-]?/, "").replace(/[*_`]/g, "").trim();
+  return line.replace(/^[>#\-*\s]*(?:\d{1,3}[.)]\s+)?/, "").replace(/\[!\w+\][+-]?/, "").replace(/[*_`]/g, "").trim();
 }
 
 /** 찾기 글자 → 낱말 + 꼬리표 ("#수상 대회" → words ["대회"], labels ["수상"]) @param {string} text */

@@ -11,7 +11,9 @@ export interface PageMeta {
   image: string | null;
 }
 
-const META_TAG = /<meta\b[^>]*>/gi;
+const META_START = /<meta\b/gi;
+// 따옴표로 감싼 속성 값 안의 >는 태그 끝이 아님
+const META_TAG = /<meta\b(?:=\s*"[^"]*"|=\s*'[^']*'|=(?!\s*(?:"[^"]*"|'[^']*'))|[^>=])*>/iy;
 const ATTRIBUTE = /([a-zA-Z:-]+)\s*=\s*("([^"]*)"|'([^']*)'|([^\s"'>]+))/g;
 const TITLE_TAG = /<title\b[^>]*>([\s\S]*?)<\/title>/i;
 
@@ -20,7 +22,7 @@ const MAX_TEXT = 300;
 
 export function readPageMeta(html: string, pageUrl: string): PageMeta {
   const meta = new Map<string, string>();
-  for (const tag of html.match(META_TAG) ?? []) {
+  for (const tag of metaTags(html)) {
     const attributes = new Map<string, string>();
     for (const match of tag.matchAll(ATTRIBUTE)) {
       attributes.set(match[1]!.toLowerCase(), match[3] ?? match[4] ?? match[5] ?? "");
@@ -46,12 +48,27 @@ export function readPageMeta(html: string, pageUrl: string): PageMeta {
   };
 }
 
+/** <meta …> 태그들. 닫히지 않은 태그에서 멈춘다 (<meta마다 끝까지 다시 훑으면 큰 페이지에서 제곱으로 느려짐) */
+function* metaTags(html: string): Generator<string> {
+  let end = 0;
+  for (const { index } of html.matchAll(META_START)) {
+    if (index < end) continue; // 앞 태그의 속성 값 안
+    META_TAG.lastIndex = index;
+    const tag = META_TAG.exec(html);
+    if (!tag) return;
+    end = META_TAG.lastIndex;
+    yield tag[0];
+  }
+}
+
 /** HTML 문자 참조 풀기 + 공백 정리 + 길이 제한. 비면 null */
 function clean(text: string): string | null {
   const decoded = text
-    .replace(/&#(\d+);/g, (_, code: string) => safeChar(Number(code)))
-    .replace(/&#x([0-9a-f]+);/gi, (_, code: string) => safeChar(parseInt(code, 16)))
-    .replace(/&(amp|lt|gt|quot|apos|#39|nbsp);/g, (_, name: string) => NAMED[name] ?? "")
+    // 한 번에 풀기 (&#38;lt;는 &lt;로 남게, 두 번 풀지 않음)
+    .replace(/&(#\d+|#[xX][0-9a-fA-F]+|amp|lt|gt|quot|apos|nbsp);/g, (_, name: string) => {
+      if (name[0] !== "#") return NAMED[name] ?? "";
+      return safeChar(name[1] === "x" || name[1] === "X" ? parseInt(name.slice(2), 16) : Number(name.slice(1)));
+    })
     .replace(/\s+/g, " ")
     .trim();
   if (!decoded) return null;
@@ -59,7 +76,7 @@ function clean(text: string): string | null {
   return chars.length > MAX_TEXT ? `${chars.slice(0, MAX_TEXT - 1).join("")}…` : decoded;
 }
 
-const NAMED: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", "#39": "'", nbsp: " " };
+const NAMED: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " " };
 
 function safeChar(code: number): string {
   return Number.isInteger(code) && code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : "";

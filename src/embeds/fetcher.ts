@@ -43,9 +43,11 @@ export async function fetchEmbed(url: string, deps: EmbedFetchDeps = {}): Promis
     if (target.kind === "repo") {
       const headers: Record<string, string> = { Accept: "application/vnd.github+json", "User-Agent": USER_AGENT };
       if (deps.githubToken) headers.Authorization = `Bearer ${deps.githubToken}`;
-      const response = await withTimeout(fetchFn, `https://api.github.com/repos/${encodeURIComponent(target.owner)}/${encodeURIComponent(target.repo)}`, { headers });
-      if (!response.ok) return empty;
-      const repo = (await response.json()) as { full_name?: string; description?: string | null; stargazers_count?: number; language?: string | null };
+      const api = `https://api.github.com/repos/${encodeURIComponent(target.owner)}/${encodeURIComponent(target.repo)}`;
+      const repo = await withTimeout(fetchFn, api, { headers }, async (response) =>
+        response.ok ? ((await response.json()) as { full_name?: string; description?: string | null; stargazers_count?: number; language?: string | null }) : null,
+      );
+      if (!repo) return empty;
       return {
         ...empty,
         ok: true,
@@ -57,11 +59,13 @@ export async function fetchEmbed(url: string, deps: EmbedFetchDeps = {}): Promis
       };
     }
 
-    const response = await withTimeout(fetchFn, url, { headers: { "User-Agent": USER_AGENT, Accept: "text/html,application/xhtml+xml" } });
-    const type = response.headers.get("Content-Type") ?? "";
-    if (!response.ok || !/html/i.test(type)) return empty;
-    const html = new TextDecoder().decode(await readLimited(response, MAX_HTML_BYTES));
-    const meta = readPageMeta(html, response.url || url);
+    const page = await withTimeout(fetchFn, url, { headers: { "User-Agent": USER_AGENT, Accept: "text/html,application/xhtml+xml" } }, async (response) => {
+      const type = response.headers.get("Content-Type") ?? "";
+      if (!response.ok || !/html/i.test(type)) return null;
+      return { url: response.url || url, html: new TextDecoder().decode(await readLimited(response, MAX_HTML_BYTES)) };
+    });
+    if (!page) return empty;
+    const meta = readPageMeta(page.html, page.url);
     const image = meta.image && deps.bucket ? await saveImage(meta.image, fetchFn, deps.bucket) : null;
     return {
       ...empty,
@@ -79,12 +83,13 @@ export async function fetchEmbed(url: string, deps: EmbedFetchDeps = {}): Promis
 /** 대표 그림을 받아 R2에 저장하고 이름을 돌려줌. 조건에 안 맞으면 null */
 async function saveImage(url: string, fetchFn: typeof globalThis.fetch, bucket: R2Bucket): Promise<string | null> {
   try {
-    const response = await withTimeout(fetchFn, url, { headers: { "User-Agent": USER_AGENT, Accept: "image/*" } });
-    if (!response.ok) return null;
-    const declared = Number(response.headers.get("Content-Length"));
-    if (Number.isFinite(declared) && declared > MAX_EMBED_IMAGE_BYTES) return null;
-    const bytes = await readLimited(response, MAX_EMBED_IMAGE_BYTES + 1);
-    if (bytes.byteLength === 0 || bytes.byteLength > MAX_EMBED_IMAGE_BYTES) return null;
+    const bytes = await withTimeout(fetchFn, url, { headers: { "User-Agent": USER_AGENT, Accept: "image/*" } }, async (response) => {
+      if (!response.ok) return null;
+      const declared = Number(response.headers.get("Content-Length"));
+      if (Number.isFinite(declared) && declared > MAX_EMBED_IMAGE_BYTES) return null;
+      return readLimited(response, MAX_EMBED_IMAGE_BYTES + 1);
+    });
+    if (!bytes || bytes.byteLength === 0 || bytes.byteLength > MAX_EMBED_IMAGE_BYTES) return null;
     const contentType = sniffImage(bytes); // 서버가 말한 형식보다 내용으로 판단
     if (!contentType) return null;
     const digest = await crypto.subtle.digest("SHA-256", Uint8Array.from(bytes));
@@ -108,11 +113,12 @@ export function sniffImage(bytes: Uint8Array): string | null {
   return null;
 }
 
-async function withTimeout(fetchFn: typeof globalThis.fetch, url: string, init: RequestInit): Promise<Response> {
+/** read(본문 읽기)가 끝날 때까지 시간 제한이 걸려 있음 */
+async function withTimeout<T>(fetchFn: typeof globalThis.fetch, url: string, init: RequestInit, read: (response: Response) => Promise<T>): Promise<T> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
   try {
-    return await fetchFn(url, { ...init, redirect: "follow", signal: controller.signal });
+    return await read(await fetchFn(url, { ...init, redirect: "follow", signal: controller.signal }));
   } finally {
     clearTimeout(timer);
   }

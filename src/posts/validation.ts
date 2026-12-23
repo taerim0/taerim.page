@@ -137,7 +137,7 @@ function readThumbnail(value: unknown, issues: FieldIssue[]): string | null {
   return thumbnail;
 }
 
-/** 태그: 빈 값이면 [], 정리 후 10개·50자까지 */
+/** 태그: 빈 값이면 [], 정리 후 30개·50자까지 */
 function readTags(value: unknown, issues: FieldIssue[]): string[] {
   if (value === undefined || value === null) return [];
   if (!Array.isArray(value) || !value.every((tag) => typeof tag === "string")) {

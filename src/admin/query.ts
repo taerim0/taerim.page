@@ -14,7 +14,7 @@ const STATUSES: readonly PostStatus[] = ["draft", "published"];
  * - 잘못된 값은 조용히 고치지 않고 400(bad_request)으로 알려 준다. (저장소의 보정은 마지막 안전장치)
  * - 값이 비어 있으면(?tag=) 안 넣은 것으로 본다.
  * - 모르는 이름은 무시한다. tag 말고는 같은 이름이 여러 번 오면 첫 번째 값을 쓴다.
- * - tag는 여러 번 쓸 수 있고, 모두 가진 글만 찾는다 (AND, 최대 10개).
+ * - tag는 여러 번 쓸 수 있고, 모두 가진 글만 찾는다 (AND, 최대 30개).
  */
 export function parseListQuery(params: URLSearchParams): PostListFilter {
   const filter: PostListFilter = {};

@@ -40,7 +40,7 @@ export const NOT_FOUND_PATH = "/404";
 
 export interface BuildInput {
   site: SiteConfig;
-  /** 사이트 설정 (설계 15-3). 지금은 사이트 소개만 반영, 홈 소개 카드·바닥글은 2단계 */
+  /** 사이트 설정 (설계 15-3). 사이트 소개, 홈 소개 카드·바닥글 */
   settings?: SiteSettings;
   /** 활동 (설계 15-5): 아카이브에 글과 섞이고 홈에 최근 몇 개 */
   activities?: Activity[];
@@ -70,10 +70,6 @@ interface LocalizedPost {
   translation?: PublishedTranslation;
 }
 
-/**
- * 사이트 전체를 만든다. 한국어 페이지들 + 번역 언어마다 같은 구성의 /{언어}/… 페이지들 (설계 12-11)
- * @returns 주소("/", "/posts/7", "/en/posts/7", "/rss.xml" …) → 파일 내용. 주소 순서는 정해져 있지 않다
- */
 /** 코드 설정 + 관리자 사이트 설정 → 빌드에 쓸 설정 (사이트 소개는 관리자 설정이 이김, 영어가 비면 한국어) */
 export function applySettings(site: SiteConfig, settings: SiteSettings | undefined): SiteConfig {
   if (!settings) return site;
@@ -85,6 +81,10 @@ export function applySettings(site: SiteConfig, settings: SiteSettings | undefin
   };
 }
 
+/**
+ * 사이트 전체를 만든다. 한국어 페이지들 + 번역 언어마다 같은 구성의 /{언어}/… 페이지들 (설계 12-11)
+ * @returns 주소("/", "/posts/7", "/en/posts/7", "/rss.xml" …) → 파일 내용. 주소 순서는 정해져 있지 않다
+ */
 export async function buildSite({ site: baseSite, settings, activities = [], projects = [], posts, translations = [], images = [], tagParents = [], views, github = null, siteScript, today = formatDate(new Date().toISOString(), SOURCE_LOCALE) }: BuildInput): Promise<Map<string, string>> {
   const site = { ...applySettings(baseSite, settings), script: siteScript };
   const imageSizes = imageSizeMap(images);
@@ -498,7 +498,7 @@ ${newest ? `    <lastBuildDate>${new Date(newest.publishedAt!).toUTCString()}</l
 }
 
 /**
- * sitemap: 만든 HTML 페이지 전부(404·미번역 글 페이지 제외). 글은 마지막으로 고친 날짜(lastmod)를 붙인다.
+ * sitemap: 만든 HTML 페이지 전부(404·미번역 글 페이지·영어 프로젝트 상세 페이지 제외). 글은 마지막으로 고친 날짜(lastmod)를 붙인다.
  * 주소는 이미 인코딩된 상태(/tags/%EB%B8%94…)라 그대로 쓴다.
  */
 function sitemap(site: SiteConfig, paths: string[], noindex: ReadonlySet<string>, lastmod: ReadonlyMap<string, string>): string {

@@ -165,7 +165,7 @@ function countByDay(days: readonly string[]): Map<string, number> {
 
 /**
  * 잔디: 오늘이 든 주를 마지막 열로 53주 (주는 일요일부터). 블로그(글·노트·활동)를 쓴 날은 초록(1개 / 2개 이상),
- * 블로그 없이 GitHub만 한 날은 회색 3단계 (그 해 가장 많은 날의 1/3·2/3 기준). 프로젝트는 날짜가 달까지라 안 넣음 (설계 24)
+ * 블로그 없이 GitHub만 한 날은 회색 3단계 (최근 53주 중 가장 많은 날의 1/3·2/3 기준). 프로젝트는 날짜가 달까지라 안 넣음 (설계 24)
  */
 export function buildGrass(days: BlogDays, github: ReadonlyMap<string, number> | null, today: string): Grass {
   const posts = countByDay(days.posts);

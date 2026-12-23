@@ -17,9 +17,9 @@ export interface Activity {
   title: string;
   /** Markdown (빈 글자 가능) */
   body: string;
-  /** 영어 제목·내용. 없으면 영어 페이지에 한국어 그대로 */
   /** 영어 꼬리표. 없으면 영어 페이지에 한국어 꼬리표 → 그것도 없으면 "Activity" */
   labelEn: string | null;
+  /** 영어 제목·내용. 없으면 영어 페이지에 한국어 그대로 */
   titleEn: string | null;
   bodyEn: string | null;
   createdAt: string;

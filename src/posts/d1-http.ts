@@ -3,8 +3,8 @@
  * Cloudflare D1 HTTP API(POST …/d1/database/{id}/query)를 D1Database 모양으로 감싼다
  * → D1PostRepository를 그대로 쓸 수 있다 (같은 SQL, 같은 변환).
  *
- * 빌드는 읽기만 하므로 batch(여러 문장을 한 트랜잭션으로)는 지원하지 않는다.
- * 쓰기가 필요한 일은 관리자 Worker(진짜 D1 연결)에서만 한다.
+ * batch(여러 문장을 한 트랜잭션으로)는 지원하지 않는다. 빌드는 읽기만 하고,
+ * 조회 수 수집(scripts/collect-views.ts --remote)은 한 문장씩 저장한다.
  */
 import type { D1Database, D1PreparedStatement, D1Result, D1Value } from "./d1.ts";
 
@@ -13,7 +13,7 @@ export interface D1HttpOptions {
   accountId: string;
   /** D1 데이터베이스 id (wrangler.jsonc의 database_id) */
   databaseId: string;
-  /** API 토큰 (권한: D1 읽기면 충분) */
+  /** API 토큰 (권한: 빌드는 D1 읽기면 충분, 조회 수 저장은 D1 편집) */
   apiToken: string;
   /** 테스트에서 바꿔 끼운다. 기본: 전역 fetch */
   fetch?: typeof fetch;

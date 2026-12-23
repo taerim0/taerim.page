@@ -85,7 +85,6 @@ export interface Messages {
   navProjects: string;
   /** Life 종류 (설계 29): 상단바·목록 제목·빈 목록·이전 다음 */
   life: Record<"travel" | "daily", { nav: string; empty: string; prev: string; next: string }>;
-  /** 상단바 B (설계 30-1): 상자 안 짧은 설명 */
   /** 홈 Life 구역 (설계 30-2) */
   homeLifeHeading: string;
   homeLifeMore: Record<"travel" | "daily", string>;

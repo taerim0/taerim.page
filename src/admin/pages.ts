@@ -28,6 +28,7 @@ export interface AssetFetcher {
  *   /projects             → projects.html   프로젝트 목록 (설계 18, 23)
  *   /projects/new         → project-edit.html 새 프로젝트 (설계 23)
  *   /projects/edit/:id    → project-edit.html 프로젝트 고치기 (정보·본문, 설계 18-7, 23)
+ *   /images           → images.html  이미지
  *   /trash            → trash.html   휴지통
  *   /assets/…         → 그대로       CSS·JS
  */

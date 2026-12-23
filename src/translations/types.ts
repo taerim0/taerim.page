@@ -3,7 +3,7 @@
  * 시각은 모두 ISO 8601 UTC 문자열.
  */
 
-/** 번역할 수 있는 언어. 언어를 늘릴 때는 여기에만 더한다 (DB는 그대로) */
+/** 번역할 수 있는 언어. 언어를 늘릴 때는 여기와 prompt.ts의 언어 이름, site/i18n.ts의 사전에 더한다 (DB는 그대로) */
 export const TRANSLATION_LANGS = ["en"] as const;
 export type TranslationLang = (typeof TRANSLATION_LANGS)[number];
 

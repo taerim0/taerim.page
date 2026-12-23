@@ -3,7 +3,8 @@
  *
  * - Hono `html` 태그 템플릿: ${…}로 넣는 값은 자동으로 이스케이프된다 (제목에 <b>가 있어도 글자로)
  * - 본문만 `raw(…)`: 렌더러가 HTML을 막고 안전하게 만든 결과이기 때문
- * - 방문자 화면의 JS는 작은 스크립트 하나뿐: 언어 기억(설계 12-11) + 코드 복사(설계 13-6) — client/main.ts (빌드가 압축해 넘겨줌, 설계 31)
+ * - 모든 페이지의 방문자 스크립트는 하나: 언어 기억(설계 12-11)·코드 복사(설계 13-6)·테마·태그 검색·메뉴·접기·움직임 등 — client/main.ts (빌드가 압축해 넘겨줌, 설계 31)
+ *   검색·댓글은 그 페이지에만 붙는 다른 스크립트
  * - 요소에 id를 쓰지 않고 class만 쓴다 → 본문 제목 id(#설치-하기 등)와 겹치지 않게
  * - 언어(locale): 화면 글자는 i18n.ts 사전에서, 주소는 localizedPath로. 생략하면 한국어
  * - 꾸미기는 나중(UI/UX 단계). 지금은 구조와 의미만
@@ -1067,7 +1068,6 @@ function archiveDate(date: string): string {
   return `${date.slice(5, 7)}.${date.slice(8, 10)}`;
 }
 
-/** 아카이브 꼬리표 아이콘 (설계 16-20, 직접 그림): 글 = 모서리 접힌 종이 + 글줄, 노트 = 왼쪽 스프링 공책 */
 /** 아카이브 프로젝트 줄 (설계 20-5): 시작한 달 · 꼬리표 · 이름(카드와 같은 링크) · 상태 */
 function archiveProjectLine(locale: Locale, project: Project): Html {
   const m = MESSAGES[locale];
@@ -1077,6 +1077,7 @@ function archiveProjectLine(locale: Locale, project: Project): Html {
   return html`<li class="archive-post is-project" data-kind="project"><time datetime="${project.startedOn}">${m.monthShort(Number(project.startedOn.slice(5, 7)))}</time> <span class="kind-badge kind-project">${raw(PROJECT_ICON)}${m.projectBadge}</span> <span class="archive-post-title">${href ? html`<a href="${href}"${detail ? "" : html` target="_blank" rel="noopener"`}${korean ? html` lang="ko"` : ""}>${project.title}</a>` : project.title}${korean ? koreanBadge(locale) : ""}</span><span class="project-status is-${project.status}">${m.projectStatus[project.status]}</span></li>`;
 }
 
+/** 아카이브 꼬리표 아이콘 (설계 16-20, 직접 그림): 글 = 모서리 접힌 종이 + 글줄, 노트 = 왼쪽 스프링 공책 */
 const PROJECT_ICON = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M1.5 4.5h4.5l1.5 1.5h7v7.5h-13z" fill="none" stroke="currentColor" stroke-linejoin="round"></path></svg>';
 const POST_ICON = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 1.5h5.5L13 5v9.5H4z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/><path d="M9.5 1.5V5H13" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/><path d="M6.3 8.2h4.4M6.3 11h3" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>';
 const TRAVEL_ICON = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 14.5s4.5-4.3 4.5-8a4.5 4.5 0 0 0-9 0c0 3.7 4.5 8 4.5 8z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/><circle cx="8" cy="6.5" r="1.7" fill="none" stroke="currentColor" stroke-width="1.5"/></svg>';
@@ -1422,7 +1423,7 @@ export function hasProjectDetail(project: Project): boolean {
 
 /**
  * /projects/{id}: 위 정보(3:1 그림 · 이름 · 소개 · 상태·기간·링크 · 태그) + 본문(목차) + 같은 태그 글·노트.
- * 번역은 아직 없음 → 영어 페이지는 한글 그대로(lang="ko") + KR, 검색 엔진 제외는 빌드가 정함
+ * 번역은 아직 없음 → 영어 페이지는 한글 그대로(lang="ko") + KR, 검색 엔진 제외(noindex 메타는 여기서, sitemap에서 빼는 건 빌드가)
  */
 export function projectPage({
   site,

@@ -32,11 +32,14 @@ export class EmbedService {
       const age = this.#now().getTime() - new Date(saved.fetchedAt).getTime();
       if (age < (saved.ok ? EMBED_FRESH_MS : EMBED_RETRY_MS)) return saved;
     }
-    const fresh = await fetchEmbed(url, { ...this.#deps, now: this.#now });
+    const { imageFailed, ...fresh } = await fetchEmbed(url, { ...this.#deps, now: this.#now });
     // 다시 받다가 실패하면 예전에 받은 정보를 버리지 않는다 (시각만 갱신 → 하루 뒤 다시 시도)
     // ok 카드는 7일 동안 새것으로 보므로, 하루 뒤에 만료되게 시각을 당겨 둔다
     const retryAt = new Date(new Date(fresh.fetchedAt).getTime() - (EMBED_FRESH_MS - EMBED_RETRY_MS)).toISOString();
-    const toSave = !fresh.ok && saved?.ok ? { ...saved, fetchedAt: retryAt } : fresh;
+    let toSave = fresh;
+    if (!fresh.ok && saved?.ok) toSave = { ...saved, fetchedAt: retryAt };
+    // 그림만 못 받았으면 예전 그림을 두고 하루 뒤 다시 시도
+    else if (fresh.ok && imageFailed) toSave = { ...fresh, image: saved?.image ?? null, fetchedAt: retryAt };
     await this.#repo.save(toSave);
     return toSave;
   }

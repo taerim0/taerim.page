@@ -21,7 +21,10 @@ const TIMEOUT_MS = 5000;
 const MAX_HTML_BYTES = 1024 * 1024;
 const USER_AGENT = "taerim.page link preview (+https://taerim.page)";
 
-export async function fetchEmbed(url: string, deps: EmbedFetchDeps = {}): Promise<EmbedInfo> {
+/** imageFailed: 그림이 있는데 이번에는 못 받음 → 다시 시도할 것 */
+export type FetchedEmbed = EmbedInfo & { imageFailed?: true };
+
+export async function fetchEmbed(url: string, deps: EmbedFetchDeps = {}): Promise<FetchedEmbed> {
   const fetchFn = deps.fetch ?? globalThis.fetch;
   const fetchedAt = (deps.now ?? (() => new Date()))().toISOString();
   const target = embedTarget(url);
@@ -73,17 +76,19 @@ export async function fetchEmbed(url: string, deps: EmbedFetchDeps = {}): Promis
       title: meta.title,
       description: meta.description,
       siteName: meta.siteName,
-      image,
+      image: image ?? null,
+      ...(image === undefined && { imageFailed: true as const }),
     };
   } catch {
     return empty; // 시간 초과·연결 실패 등 → 단순 카드
   }
 }
 
-/** 대표 그림을 받아 R2에 저장하고 이름을 돌려줌. 조건에 안 맞으면 null */
-async function saveImage(url: string, fetchFn: typeof globalThis.fetch, bucket: R2Bucket): Promise<string | null> {
+/** 대표 그림을 받아 R2에 저장하고 이름을 돌려줌. 조건에 안 맞으면 null, 잠깐의 실패(연결·서버·저장)면 undefined */
+async function saveImage(url: string, fetchFn: typeof globalThis.fetch, bucket: R2Bucket): Promise<string | null | undefined> {
   try {
     const bytes = await withTimeout(fetchFn, url, { headers: { "User-Agent": USER_AGENT, Accept: "image/*" } }, async (response) => {
+      if (response.status >= 500 || response.status === 429) throw new Error(`HTTP ${response.status}`);
       if (!response.ok) return null;
       const declared = Number(response.headers.get("Content-Length"));
       if (Number.isFinite(declared) && declared > MAX_EMBED_IMAGE_BYTES) return null;
@@ -98,7 +103,7 @@ async function saveImage(url: string, fetchFn: typeof globalThis.fetch, bucket: 
     await bucket.put(name, bytes, { httpMetadata: { contentType } });
     return name;
   } catch {
-    return null;
+    return undefined;
   }
 }
 

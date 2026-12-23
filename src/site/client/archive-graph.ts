@@ -3,10 +3,9 @@
  * Tech·Life(data-archive-side)와 종류(data-archive-kind)를 켜고 끔 → 안 보일 줄은 접히고, 빈 해 카드·연도 링크도 숨김.
  * localStorage "archive-graph" {off}에 기억, 처음엔 Life 꺼짐
  */
+import { LIFE_KINDS, type Side } from "../../posts/types.ts";
 
 const STORAGE_KEY = "archive-graph";
-/** Life 쪽 종류 (나머지는 Tech) */
-const LIFE = ["travel", "daily"];
 
 /** 꺼 둔 쪽·종류의 이름들 */
 export interface ArchiveChoice {
@@ -29,9 +28,9 @@ export function isOn(choice: ArchiveChoice, name: string): boolean {
   return !choice.off.includes(name);
 }
 
-/** 종류가 속한 쪽 */
-export function sideOf(kind: string): "tech" | "life" {
-  return LIFE.includes(kind) ? "life" : "tech";
+/** 아카이브 줄의 종류가 속한 쪽. 글 종류 말고 프로젝트·활동도 있어서, Life가 아니면 Tech */
+export function sideOf(kind: string): Side {
+  return (LIFE_KINDS as readonly string[]).includes(kind) ? "life" : "tech";
 }
 
 /** 줄이 보이는지 = 종류 켜짐 && 쪽 켜짐 */

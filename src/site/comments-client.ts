@@ -8,14 +8,14 @@
  */
 import { discussionTerm, GISCUS_ORIGIN, GISCUS_SESSION_KEY, giscusThemeUrl, giscusWidgetUrl, splitSession } from "./comments.ts";
 import type { GiscusTheme } from "./comments.ts";
+import { isDark } from "./client/theme.ts";
 
 const root = document.documentElement;
 const media = matchMedia("(prefers-color-scheme: dark)");
 
-/** 사이트 스크립트(client/theme.ts)와 같은 규칙: data-theme이 있으면 그것, 없으면 기기 설정 */
+/** 지금 화면과 같은 테마 */
 function theme(): GiscusTheme {
-  const chosen = root.getAttribute("data-theme");
-  return chosen === "dark" || (chosen !== "light" && media.matches) ? "dark" : "light";
+  return isDark() ? "dark" : "light";
 }
 
 function readSession(fresh: string | null): string {

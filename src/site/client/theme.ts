@@ -14,8 +14,8 @@ export function isDarkTheme(attribute: string | null, deviceIsDark: boolean): bo
   return attribute === "dark" || (attribute !== "light" && deviceIsDark);
 }
 
-/** 지금 화면이 다크인지 */
-function isDark(): boolean {
+/** 지금 화면이 다크인지 (댓글 스크립트도 씀) */
+export function isDark(): boolean {
   return isDarkTheme(document.documentElement.getAttribute("data-theme"), matchMedia("(prefers-color-scheme: dark)").matches);
 }
 

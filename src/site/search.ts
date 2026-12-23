@@ -139,7 +139,7 @@ const AFTER = 90;
 export function excerpt(terms: readonly string[], texts: readonly string[]): Segment[] {
   for (const text of texts) {
     if (!text) continue;
-    const chars = [...text];
+    const chars = [...text.normalize("NFC")]; // 분해형(NFD) 한글은 글자 단위로 맞추기 전에 합침
     const lower = chars.map((c) => normalize(c));
     const at = firstMatch(lower, terms);
     if (at === -1) continue;
@@ -148,7 +148,7 @@ export function excerpt(terms: readonly string[], texts: readonly string[]): Seg
     return withMarks(chars.slice(start, end), lower.slice(start, end), terms, start > 0, end < chars.length);
   }
   const first = texts.find(Boolean) ?? "";
-  const chars = [...first];
+  const chars = [...first.normalize("NFC")];
   return chars.length === 0 ? [] : withMarks(chars.slice(0, BEFORE + AFTER), chars.slice(0, BEFORE + AFTER).map((c) => normalize(c)), terms, false, chars.length > BEFORE + AFTER);
 }
 

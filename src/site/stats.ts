@@ -254,7 +254,7 @@ export function normalizeLanguage(raw: string | null): string | null {
   if (!raw) return null;
   const lang = raw.toLowerCase();
   if (NOT_LANGUAGES.has(lang)) return null;
-  return LANGUAGE_ALIASES[lang] ?? lang;
+  return Object.hasOwn(LANGUAGE_ALIASES, lang) ? LANGUAGE_ALIASES[lang]! : lang;
 }
 
 /**
@@ -285,7 +285,7 @@ export function countCodeLanguages(bodies: readonly string[]): { total: number; 
   const top = sorted.slice(0, STATS_TOP_LANGUAGES);
   const rest = sorted.slice(STATS_TOP_LANGUAGES).reduce((sum, [, n]) => sum + n, 0);
   const percent = (n: number) => (total === 0 ? 0 : Math.round((n / total) * 1000) / 10);
-  const shares: LanguageShare[] = top.map(([lang, count]) => ({ name: LANGUAGE_NAMES[lang] ?? lang, count, percent: percent(count) }));
+  const shares: LanguageShare[] = top.map(([lang, count]) => ({ name: Object.hasOwn(LANGUAGE_NAMES, lang) ? LANGUAGE_NAMES[lang]! : lang, count, percent: percent(count) }));
   if (rest > 0) shares.push({ name: null, count: rest, percent: percent(rest) });
   return { total, shares };
 }

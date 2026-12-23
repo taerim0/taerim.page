@@ -73,7 +73,8 @@ export function createCodeHighlighter(): CodeHighlighter {
   return (code, lang) => {
     const name = ALIASES[lang] ?? lang;
     if (!loaded.has(name)) return null;
-    return shiki.codeToTokensWithThemes(code, { lang: name, themes: CODE_THEMES }).map((line) => {
+    // 시간 제한 끔(0): 기본은 한 줄에 0.5초가 넘으면 멈추고 남은 글자를 잘못 칠함 → 바쁜 PC·서버에서 빌드하면 색이 깨졌음
+    return shiki.codeToTokensWithThemes(code, { lang: name, themes: CODE_THEMES, tokenizeTimeLimit: 0 }).map((line) => {
       const merged: HighlightToken[] = [];
       for (const token of line) {
         const light = own(token.variants.light?.color, foreground.light);

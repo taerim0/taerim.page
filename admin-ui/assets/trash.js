@@ -27,11 +27,14 @@ function readPage() {
   return Number.isInteger(page) && page >= 1 ? page : 1;
 }
 
-/** @param {number} page */
-function writePage(page) {
+/** @param {number} page @param {{ replace?: boolean }} [options] */
+function writePage(page, options = {}) {
   const params = new URLSearchParams();
   if (page > 1) params.set("page", String(page));
-  setQuery(params);
+  if (options.replace) {
+    const search = params.toString();
+    history.replaceState(null, "", search ? `?${search}` : location.pathname);
+  } else setQuery(params);
 }
 
 async function render() {
@@ -39,9 +42,10 @@ async function render() {
   const requested = readPage();
   try {
     let result = await trashApi.list({ page: requested });
-    // 되살리기·삭제로 마지막 페이지가 비면 한 페이지 앞으로
+    if (mine !== renderCount) return;
+    // 되살리기·삭제로 마지막 페이지가 비면 한 페이지 앞으로. 주소는 바꿔 끼움 (기록을 쌓으면 뒤로 가기가 없는 페이지에 갇힘)
     if (result.items.length === 0 && result.totalPages > 0 && requested > result.totalPages) {
-      writePage(result.totalPages);
+      writePage(result.totalPages, { replace: true });
       result = await trashApi.list({ page: result.totalPages });
     }
     if (mine !== renderCount) return;

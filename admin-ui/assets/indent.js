@@ -48,7 +48,8 @@ export function bindIndent(textarea) {
 function shiftLines(textarea, direction) {
   const value = textarea.value;
   const { selectionStart: start, selectionEnd: end } = textarea;
-  const from = value.lastIndexOf("\n", start - 1) + 1;
+  // 맨 앞(0)은 따로: lastIndexOf는 -1도 0으로 봐서 첫 글자가 줄바꿈이면 다음 줄로 넘어감
+  const from = start === 0 ? 0 : value.lastIndexOf("\n", start - 1) + 1;
   // 고른 끝이 줄 맨 앞이면 그 줄은 빼고 (줄 몇 개를 통째로 고른 경우)
   const endAt = end > start && value[end - 1] === "\n" ? end - 1 : end;
   const lineEnd = value.indexOf("\n", endAt);

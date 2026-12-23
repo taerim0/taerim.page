@@ -5,8 +5,8 @@ export async function bundleSiteScript(): Promise<string> {
   const result = await build({
     entryPoints: ["src/site/client/main.ts"],
     bundle: true,
-    // main.ts가 스스로 함수로 감싸므로 더 감싸지 않는다 (esm이어도 import·export가 없어 보통 <script>로 돈다)
-    format: "esm",
+    // 함수 하나로 감싸 이름이 페이지에 새지 않게
+    format: "iife",
     target: "es2022",
     minify: true,
     legalComments: "none",

@@ -746,7 +746,7 @@ ${raw(bodyHtml)}
 
 /**
  * 태그 모음. 상하관계가 있으면 트리(들여쓴 목록)로 (설계 14). 개수는 그 태그 + 하위 태그 글 (중복 없이)
- * 위에 검색칸 (설계 26, 시안 G-1): 거르기는 방문자 스크립트(client/main.ts의 TS), 스크립트가 없으면 검색칸을 CSS로 숨김
+ * 위에 검색칸 (설계 26, 시안 G-1): 거르기는 방문자 스크립트(client/tag-search.ts), 스크립트가 없으면 검색칸을 CSS로 숨김
  */
 export function tagsPage({ site, locale = SOURCE_LOCALE, tags, lifeTags = [], tree }: { site: SiteConfig; locale?: Locale; tags: TagCount[]; lifeTags?: TagCount[]; tree?: TagTree }): Html {
   const m = MESSAGES[locale];

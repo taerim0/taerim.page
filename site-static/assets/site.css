@@ -630,8 +630,8 @@ html.wave-down::view-transition-old(root) { z-index: 1; }
 .note-line-title a:hover { color: var(--accent); }
 .note-line-tags { display: flex; flex-wrap: wrap; gap: 2px 8px; font-size: .85em; }
 .note-line-tags .tag { text-decoration: none; }
-.home-notes, .notes-card { padding-top: 18px; }
-.home-notes .note-lines li, .notes-card .note-lines li { font-size: .92em; }
+.home-notes { padding-top: 18px; }
+.home-notes .note-lines li { font-size: .92em; }
 .note-badge { display: inline-block; margin-left: 6px; padding: 0 7px; border: 1px solid var(--line); border-radius: 6px; color: var(--muted); font-size: .78em; font-weight: 600; line-height: 1.6; vertical-align: middle; }
 .search-result-head .note-badge { margin: 0; }
 

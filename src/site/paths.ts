@@ -115,15 +115,3 @@ export function encodePathSegment(value: string): string {
   const encoded = encodeURIComponent(value);
   return /^\.+$/.test(encoded) ? encoded.replaceAll(".", "%2E") : encoded;
 }
-
-/**
- * 인코딩된 주소 한 칸을 원래 값으로 되돌린다. 잘못된 인코딩이면 null.
- * 예) "c%2Fc%2B%2B" → "c/c++"
- */
-export function decodePathSegment(segment: string): string | null {
-  try {
-    return decodeURIComponent(segment);
-  } catch {
-    return null;
-  }
-}

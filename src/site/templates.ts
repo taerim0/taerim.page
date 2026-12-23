@@ -25,8 +25,6 @@ import type { TagScope } from "./paths.ts";
 import type { ImageSize } from "./images.ts";
 import { activityAnchor, ARCHIVE_PATH, DAILY_PATH, entryPath, NOTES_PATH, TRAVEL_PATH, pagePath, projectPath, PROJECTS_PATH, SCOPE_PATHS, scopedTagPath, postPath, POSTS_PATH, SEARCH_BODY_PATH, SEARCH_INDEX_PATH, SEARCH_PATH, STATS_PATH, tagPath, TAGS_PATH } from "./paths.ts";
 
-export { formatDate } from "./i18n.ts";
-
 /** 템플릿 결과 (값이 모두 동기라 실제로는 바로 문자열이 나오지만, 타입상 Promise일 수 있음 → 빌드에서 await) */
 export type Html = HtmlEscapedString | Promise<HtmlEscapedString>;
 
@@ -247,8 +245,6 @@ interface ListPageProps {
   imageSizes?: ReadonlyMap<string, ImageSize>;
   /** 왼쪽 "태그로 보기"·"해마다" (설계 16-9). 없으면 왼쪽 카드 없이 */
   browse?: ListBrowse;
-  /** 태그 페이지의 노트 (설계 17): 글 카드 아래 노트 카드(한 줄씩), 첫 페이지에만 */
-  notes?: PostCardData[];
 }
 
 /** 목록 왼쪽 카드에 쓰는 것 (설계 16-9) */
@@ -266,7 +262,7 @@ export interface ListBrowse {
 /** 태그로 보기에 보일 태그 수 */
 export const BROWSE_TAG_COUNT = 10;
 
-export function listPage({ site, locale = SOURCE_LOCALE, posts, pagination, tag, tagNav, imageSizes, browse, notes = [] }: ListPageProps): Html {
+export function listPage({ site, locale = SOURCE_LOCALE, posts, pagination, tag, tagNav, imageSizes, browse }: ListPageProps): Html {
   const m = MESSAGES[locale];
   const heading = tag === undefined ? null : `#${tag}`;
   const pageSuffix = pagination.page > 1 ? m.pageSuffix(pagination.page) : "";
@@ -278,15 +274,9 @@ export function listPage({ site, locale = SOURCE_LOCALE, posts, pagination, tag,
       </aside>
       <div class="list-main">
         ${posts.length === 0
-          ? notes.length > 0 ? "" : html`<p class="empty card">${m.emptyPosts}</p>`
+          ? html`<p class="empty card">${m.emptyPosts}</p>`
           : html`<div class="card list-card"><ul class="post-rows">${posts.map((post) => postRow(locale, post, imageSizes))}</ul></div>`}
         ${pager(locale, pagination)}
-        ${notes.length === 0
-          ? ""
-          : html`<section class="card list-card notes-card" aria-labelledby="tag-notes">
-          <h2 class="card-heading" id="tag-notes">${m.navNotes}</h2>
-          ${noteLines(locale, notes, { tags: false })}
-        </section>`}
       </div>
     </div>`;
   return layout({

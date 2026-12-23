@@ -443,15 +443,13 @@ function* listPages(
   tag?: string,
   tagNav?: TagNav,
   browse?: ListBrowse,
-  /** 태그 페이지의 노트 (설계 17, 첫 페이지에만) */
-  notes: PostCardData[] = [],
 ): Generator<[string, Html]> {
   const totalPages = Math.ceil(cards.length / SITE_PAGE_SIZE);
   for (let page = 1; page <= Math.max(totalPages, 1); page++) {
     const items = cards.slice((page - 1) * SITE_PAGE_SIZE, page * SITE_PAGE_SIZE);
     yield [
       localizedPath(locale, pagePath(listPath, page)),
-      listPage({ site, locale, posts: items, pagination: { page, totalPages, listPath }, tag, tagNav, imageSizes, browse, notes: page === 1 ? notes : [] }),
+      listPage({ site, locale, posts: items, pagination: { page, totalPages, listPath }, tag, tagNav, imageSizes, browse }),
     ];
   }
 }

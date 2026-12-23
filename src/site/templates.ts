@@ -360,13 +360,28 @@ export function notesPage({
   });
 }
 
+/** 이 언어 페이지에서 한글 그대로 보이는 글인지 */
+function isUntranslated(locale: Locale, post: PostCardData): boolean {
+  return post.untranslated === true && locale !== SOURCE_LOCALE;
+}
+
+/** 이 언어 페이지에서 프로젝트가 한글 그대로 보이는지. 프로젝트 번역은 아직 없음 → 번역 언어면 모두 (번역이 생기면 여기만 고침) */
+export function isProjectUntranslated(locale: Locale): boolean {
+  return locale !== SOURCE_LOCALE;
+}
+
+/** 번역 언어 페이지에서 한글로 보이는 제목 뒤 KR 표시. inKorean = lang="ko" 안에 넣을 때 (표시의 언어를 따로 적음) */
+function koreanBadge(locale: Locale, { inKorean = false }: { inKorean?: boolean } = {}): Html {
+  const m = MESSAGES[locale];
+  return html` <span class="lang-badge"${inKorean ? html` lang="${locale}"` : ""} title="${m.koreanOnlyTitle}">${m.koreanOnly}</span>`;
+}
+
 /** 노트 한 줄씩 (설계 17): 날짜 · 제목 (· 태그). 노트 목록·태그 페이지·홈이 같이 씀 */
 function noteLines(locale: Locale, notes: PostCardData[], { tags }: { tags: boolean }): Html {
-  const m = MESSAGES[locale];
   return html`<ul class="note-lines">${notes.map((note) => {
-    const korean = note.untranslated === true && locale !== SOURCE_LOCALE;
+    const korean = isUntranslated(locale, note);
     const date = note.publishedAt ?? note.updatedAt;
-    return html`<li><time datetime="${date}">${formatDay(formatDate(date, SOURCE_LOCALE), locale)}</time><span class="note-line-title"><a href="${localizedPath(locale, entryPath(note))}"${korean ? html` lang="ko"` : ""}>${note.title}</a>${korean ? html` <span class="lang-badge" title="${m.koreanOnlyTitle}">${m.koreanOnly}</span>` : ""}</span>${tags && note.tags.length > 0 ? html`<span class="note-line-tags tag-clamp" data-lines="1">${note.tags.map((tag) => html`<a class="tag" href="${localizedPath(locale, scopedTagPath("notes", tag))}">#${tag}</a>`)}</span>` : ""}</li>`;
+    return html`<li><time datetime="${date}">${formatDay(formatDate(date, SOURCE_LOCALE), locale)}</time><span class="note-line-title"><a href="${localizedPath(locale, entryPath(note))}"${korean ? html` lang="ko"` : ""}>${note.title}</a>${korean ? koreanBadge(locale) : ""}</span>${tags && note.tags.length > 0 ? html`<span class="note-line-tags tag-clamp" data-lines="1">${note.tags.map((tag) => html`<a class="tag" href="${localizedPath(locale, scopedTagPath("notes", tag))}">#${tag}</a>`)}</span>` : ""}</li>`;
   })}</ul>`;
 }
 
@@ -547,10 +562,10 @@ function postNav(locale: Locale, neighbors: PostPageProps["neighbors"], labels?:
   if (!neighbors || (!neighbors.prev && !neighbors.next)) return "";
   const m = MESSAGES[locale];
   const link = (post: PostCardData, rel: "prev" | "next", label: string) => {
-    const korean = post.untranslated === true && locale !== SOURCE_LOCALE;
+    const korean = isUntranslated(locale, post);
     return html`<a class="post-nav-${rel}" rel="${rel}" href="${localizedPath(locale, entryPath(post))}">
         <span class="post-nav-label">${label}</span>
-        <span class="post-nav-title"${korean ? html` lang="ko"` : ""}>${post.title}${korean ? html` <span class="lang-badge" title="${m.koreanOnlyTitle}">${m.koreanOnly}</span>` : ""}</span>
+        <span class="post-nav-title"${korean ? html` lang="ko"` : ""}>${post.title}${korean ? koreanBadge(locale) : ""}</span>
       </a>`;
   };
   return html`<nav class="post-nav" aria-label="${m.postNavLabel}">
@@ -684,12 +699,12 @@ export function lifeListPage({
 function lifeCard(locale: Locale, post: PostCardData, imageSizes?: ReadonlyMap<string, ImageSize>, showKind = false): Html {
   const m = MESSAGES[locale];
   const size = post.thumbnail ? imageSizes?.get(post.thumbnail) : undefined;
-  const korean = post.untranslated === true && locale !== SOURCE_LOCALE;
+  const korean = isUntranslated(locale, post);
   const href = localizedPath(locale, entryPath(post));
   return html`<article class="card featured life-card${post.thumbnail ? "" : " no-image"}">
           ${post.thumbnail ? html`<a class="featured-image" href="${href}" tabindex="-1" aria-hidden="true"><img src="${post.thumbnail}" alt=""${size ? html` width="${size.width}" height="${size.height}"` : ""} loading="lazy"></a>` : ""}
           <div class="featured-text">
-            <h2 class="featured-title"${korean ? html` lang="ko"` : ""}><a href="${href}">${post.title}</a>${korean ? html` <span class="lang-badge" title="${m.koreanOnlyTitle}">${m.koreanOnly}</span>` : ""}${showKind && isLifeKind(post.kind) ? html` <span class="life-kind">${m.life[post.kind].nav}</span>` : ""}</h2>
+            <h2 class="featured-title"${korean ? html` lang="ko"` : ""}><a href="${href}">${post.title}</a>${korean ? koreanBadge(locale) : ""}${showKind && isLifeKind(post.kind) ? html` <span class="life-kind">${m.life[post.kind].nav}</span>` : ""}</h2>
             ${post.summary ? html`<p class="summary"${korean ? html` lang="ko"` : ""}>${post.summary}</p>` : ""}
             ${postMeta(locale, post, undefined, true)}
           </div>
@@ -931,11 +946,11 @@ function featuredCard(site: SiteConfig, locale: Locale, post: PostCardData, imag
   const m = MESSAGES[locale];
   const src = post.thumbnail || site.defaultThumbnail;
   const size = imageSizes?.get(src);
-  const korean = post.untranslated === true && locale !== SOURCE_LOCALE;
+  const korean = isUntranslated(locale, post);
   return html`<article class="card featured">
           <a class="featured-image" href="${localizedPath(locale, entryPath(post))}" tabindex="-1" aria-hidden="true"><img src="${src}" alt=""${size ? html` width="${size.width}" height="${size.height}"` : ""}></a>
           <div class="featured-text">
-            <h3 class="featured-title"${korean ? html` lang="ko"` : ""}><a href="${localizedPath(locale, entryPath(post))}">${post.title}</a>${korean ? html` <span class="lang-badge" title="${m.koreanOnlyTitle}">${m.koreanOnly}</span>` : ""}</h3>
+            <h3 class="featured-title"${korean ? html` lang="ko"` : ""}><a href="${localizedPath(locale, entryPath(post))}">${post.title}</a>${korean ? koreanBadge(locale) : ""}</h3>
             ${post.summary ? html`<p class="summary"${korean ? html` lang="ko"` : ""}>${post.summary}</p>` : ""}
             ${postMeta(locale, post, undefined, true)}
           </div>
@@ -944,12 +959,11 @@ function featuredCard(site: SiteConfig, locale: Locale, post: PostCardData, imag
 
 /** 홈 목록 카드의 한 줄 (설계 16-1): 제목 → 요약 → 날짜·태그, 대표 이미지가 있을 때만 오른쪽에 작은 그림 */
 function postRow(locale: Locale, post: PostCardData, imageSizes?: ReadonlyMap<string, ImageSize>): Html {
-  const m = MESSAGES[locale];
   const size = post.thumbnail ? imageSizes?.get(post.thumbnail) : undefined;
-  const korean = post.untranslated === true && locale !== SOURCE_LOCALE;
+  const korean = isUntranslated(locale, post);
   return html`<li class="post-row${post.thumbnail ? " has-thumb" : ""}">
             <div class="post-row-text">
-              <h3 class="post-row-title"${korean ? html` lang="ko"` : ""}><a href="${localizedPath(locale, entryPath(post))}">${post.title}</a>${korean ? html` <span class="lang-badge" title="${m.koreanOnlyTitle}">${m.koreanOnly}</span>` : ""}</h3>
+              <h3 class="post-row-title"${korean ? html` lang="ko"` : ""}><a href="${localizedPath(locale, entryPath(post))}">${post.title}</a>${korean ? koreanBadge(locale) : ""}</h3>
               ${post.summary ? html`<p class="summary"${korean ? html` lang="ko"` : ""}>${post.summary}</p>` : ""}
               ${postMeta(locale, post, undefined, true)}
             </div>
@@ -1045,8 +1059,7 @@ export function archivePage({ site, locale = SOURCE_LOCALE, years }: { site: Sit
 /** 번역 언어 페이지에서 한국어로 보이는 활동(영어 제목이나 내용이 없음)이면 KR 표시 (설계 16-7, 글과 같은 표시) */
 function activityKr(locale: Locale, activity: Pick<ArchiveActivity, "titleLang" | "bodyLang">): Html | "" {
   if (locale === SOURCE_LOCALE || (!activity.titleLang && !activity.bodyLang)) return "";
-  const m = MESSAGES[locale];
-  return html` <span class="lang-badge" title="${m.koreanOnlyTitle}">${m.koreanOnly}</span>`;
+  return koreanBadge(locale);
 }
 
 /** 활동 꼬리표 (비었으면 기본 "활동"/"Activity") */
@@ -1074,10 +1087,10 @@ function archiveDate(date: string): string {
 /** 아카이브 프로젝트 줄 (설계 20-5): 시작한 달 · 꼬리표 · 이름(카드와 같은 링크) · 상태 */
 function archiveProjectLine(locale: Locale, project: Project): Html {
   const m = MESSAGES[locale];
-  const korean = locale !== SOURCE_LOCALE;
+  const korean = isProjectUntranslated(locale);
   const detail = hasProjectDetail(project) ? localizedPath(locale, projectPath(project.id)) : null;
   const href = detail ?? project.siteUrl ?? project.repoUrl;
-  return html`<li class="archive-post is-project" data-kind="project"><time datetime="${project.startedOn}">${m.monthShort(Number(project.startedOn.slice(5, 7)))}</time> <span class="kind-badge kind-project">${raw(PROJECT_ICON)}${m.projectBadge}</span> <span class="archive-post-title">${href ? html`<a href="${href}"${detail ? "" : html` target="_blank" rel="noopener"`}${korean ? html` lang="ko"` : ""}>${project.title}</a>` : project.title}${korean ? html` <span class="lang-badge" title="${m.koreanOnlyTitle}">${m.koreanOnly}</span>` : ""}</span><span class="project-status is-${project.status}">${m.projectStatus[project.status]}</span></li>`;
+  return html`<li class="archive-post is-project" data-kind="project"><time datetime="${project.startedOn}">${m.monthShort(Number(project.startedOn.slice(5, 7)))}</time> <span class="kind-badge kind-project">${raw(PROJECT_ICON)}${m.projectBadge}</span> <span class="archive-post-title">${href ? html`<a href="${href}"${detail ? "" : html` target="_blank" rel="noopener"`}${korean ? html` lang="ko"` : ""}>${project.title}</a>` : project.title}${korean ? koreanBadge(locale) : ""}</span><span class="project-status is-${project.status}">${m.projectStatus[project.status]}</span></li>`;
 }
 
 const PROJECT_ICON = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M1.5 4.5h4.5l1.5 1.5h7v7.5h-13z" fill="none" stroke="currentColor" stroke-linejoin="round"></path></svg>';
@@ -1093,14 +1106,14 @@ const NOTE_ICON = '<svg viewBox="0 0 16 16" aria-hidden="true"><rect x="4" y="1.
  */
 function archivePostLine(locale: Locale, date: string, post: PostCardData): Html {
   const m = MESSAGES[locale];
-  const korean = post.untranslated === true && locale !== SOURCE_LOCALE;
+  const korean = isUntranslated(locale, post);
   const kind = post.kind ?? "post";
   // 노트·여행·일상은 옅은 꼬리표 (설계 16-20, 30-3)
   const note = kind !== "post";
   const label = kind === "note" ? m.noteBadge : isLifeKind(kind) ? m.life[kind].nav : m.postBadge;
   const icon = kind === "note" ? NOTE_ICON : kind === "travel" ? TRAVEL_ICON : kind === "daily" ? DAILY_ICON : POST_ICON;
   const badge = html`<span class="kind-badge ${note ? "kind-note" : "kind-post"}">${raw(icon)}${label}</span>`;
-  return html`<li class="archive-post${note ? " is-note" : ""}" data-kind="${kind}"><time datetime="${date}">${archiveDate(date)}</time> ${badge} <span class="archive-post-title"><a href="${localizedPath(locale, entryPath(post))}"${korean ? html` lang="ko"` : ""}>${post.title}</a>${korean ? html` <span class="lang-badge" title="${m.koreanOnlyTitle}">${m.koreanOnly}</span>` : ""}</span>${post.tags.length > 0 ? html`<span class="archive-tags">${post.tags.slice(0, 2).map((tag) => `#${tag}`).join(" ")}</span>` : ""}</li>`;
+  return html`<li class="archive-post${note ? " is-note" : ""}" data-kind="${kind}"><time datetime="${date}">${archiveDate(date)}</time> ${badge} <span class="archive-post-title"><a href="${localizedPath(locale, entryPath(post))}"${korean ? html` lang="ko"` : ""}>${post.title}</a>${korean ? koreanBadge(locale) : ""}</span>${post.tags.length > 0 ? html`<span class="archive-tags">${post.tags.slice(0, 2).map((tag) => `#${tag}`).join(" ")}</span>` : ""}</li>`;
 }
 
 // ── 검색 (설계 15-7) ─────────────────────────────────
@@ -1301,14 +1314,14 @@ function projectCard(site: SiteConfig, locale: Locale, project: Project, imageSi
   const src = project.thumbnail || site.defaultThumbnail;
   const size = imageSizes?.get(src);
   // 번역은 아직 없음 → 영어 페이지는 한글 그대로 + KR
-  const korean = locale !== SOURCE_LOCALE;
+  const korean = isProjectUntranslated(locale);
   const lang = korean ? html` lang="ko"` : "";
   // 본문이 있으면 상세 페이지 (설계 18-7), 없으면 이름 링크 = 사이트, 없으면 GitHub
   const detail = hasProjectDetail(project) ? localizedPath(locale, projectPath(project.id)) : null;
   const main = project.siteUrl ?? project.repoUrl;
   const external = (href: string, label: string, icon: string) =>
     html`<a class="project-link" href="${href}" target="_blank" rel="noopener" aria-label="${project.title} ${label}" title="${label}">${raw(icon)}</a>`;
-  const name = html`${detail ? html`<a href="${detail}">${project.title}</a>` : main ? html`<a href="${main}" target="_blank" rel="noopener">${project.title}</a>` : project.title}${korean ? html` <span class="lang-badge" title="${m.koreanOnlyTitle}">${m.koreanOnly}</span>` : ""}`;
+  const name = html`${detail ? html`<a href="${detail}">${project.title}</a>` : main ? html`<a href="${main}" target="_blank" rel="noopener">${project.title}</a>` : project.title}${korean ? koreanBadge(locale) : ""}`;
   const image = html`<img src="${src}" alt=""${size ? html` width="${size.width}" height="${size.height}"` : ""} loading="lazy">`;
   return html`<article class="card project-card${small ? " is-small" : ""}">
         ${detail ? html`<a class="project-image" href="${detail}" tabindex="-1" aria-hidden="true">${image}</a>` : html`<div class="project-image">${image}</div>`}
@@ -1405,12 +1418,12 @@ function tagProjectLine(site: SiteConfig, locale: Locale, project: Project, imag
   const m = MESSAGES[locale];
   const src = project.thumbnail || site.defaultThumbnail;
   const size = imageSizes?.get(src);
-  const korean = locale !== SOURCE_LOCALE;
+  const korean = isProjectUntranslated(locale);
   const main = hasProjectDetail(project) ? localizedPath(locale, projectPath(project.id)) : (project.siteUrl ?? project.repoUrl);
   const external = !hasProjectDetail(project);
   return html`<li>
         <span class="tag-project-thumb"><img src="${src}" alt=""${size ? html` width="${size.width}" height="${size.height}"` : ""} loading="lazy"></span>
-        <span class="tag-project-name"${korean ? html` lang="ko"` : ""}>${main ? html`<a href="${main}"${external ? html` target="_blank" rel="noopener"` : ""}>${project.title}</a>` : project.title}${korean ? html` <span class="lang-badge" title="${m.koreanOnlyTitle}">${m.koreanOnly}</span>` : ""}</span>
+        <span class="tag-project-name"${korean ? html` lang="ko"` : ""}>${main ? html`<a href="${main}"${external ? html` target="_blank" rel="noopener"` : ""}>${project.title}</a>` : project.title}${korean ? koreanBadge(locale) : ""}</span>
         <span class="project-status is-${project.status}">${m.projectStatus[project.status]}</span>
         <span class="project-period">${m.projectPeriod(project.startedOn, project.endedOn)}</span>
       </li>`;
@@ -1446,7 +1459,7 @@ export function projectPage({
   imageSizes?: ReadonlyMap<string, ImageSize>;
 }): Html {
   const m = MESSAGES[locale];
-  const korean = locale !== SOURCE_LOCALE;
+  const korean = isProjectUntranslated(locale);
   const src = project.thumbnail || site.defaultThumbnail;
   const size = imageSizes?.get(src);
   const link = (href: string, label: string, icon: string) =>
@@ -1455,7 +1468,7 @@ export function projectPage({
         <div class="project-image"><img src="${src}" alt=""${size ? html` width="${size.width}" height="${size.height}"` : ""}></div>
         <div class="post-inner">
           <header class="post-header">
-            <h1 class="post-title">${project.title}${korean ? html` <span class="lang-badge" lang="${locale}" title="${m.koreanOnlyTitle}">${m.koreanOnly}</span>` : ""}</h1>
+            <h1 class="post-title">${project.title}${korean ? koreanBadge(locale, { inKorean: true }) : ""}</h1>
             ${project.summary ? html`<p class="post-summary">${project.summary}</p>` : ""}
             <div class="project-meta">
               <span class="project-status is-${project.status}"${korean ? html` lang="${locale}"` : ""}>${m.projectStatus[project.status]}</span>

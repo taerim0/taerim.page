@@ -28,7 +28,7 @@ import type { SiteStats } from "./stats.ts";
 import type { SearchBodies, SearchIndex, SearchItem } from "./search.ts";
 import type { ArchiveActivity } from "./archive.ts";
 import { ARCHIVE_PATH, activityAnchor, DAILY_PATH, entryPath, NOTES_PATH, TRAVEL_PATH, pagePath, projectPath, PROJECTS_PATH, scopedTagPath, postPath, POSTS_PATH, SEARCH_BODY_PATH, SEARCH_INDEX_PATH, SEARCH_PATH, STATS_PATH, tagPath, TAGS_PATH } from "./paths.ts";
-import { absoluteUrl, archivePage, hasProjectDetail, HOME_PROJECT_COUNT, projectPage, projectsPage, searchPage, tagAllPage, TAG_ALL_POST_COUNT, statsPage, HOME_ACTIVITY_COUNT, HOME_LIFE_COUNT, HOME_NOTE_COUNT, HOME_POST_COUNT, homePage, isLifeKind, lifeListPage, lifePostPage, listPage, notesPage, notFoundPage, postPage, tagsPage, untranslatedPostPage } from "./templates.ts";
+import { absoluteUrl, archivePage, hasProjectDetail, HOME_PROJECT_COUNT, projectPage, projectsPage, searchPage, tagAllPage, TAG_ALL_POST_COUNT, statsPage, HOME_ACTIVITY_COUNT, HOME_LIFE_COUNT, HOME_NOTE_COUNT, HOME_POST_COUNT, homePage, isLifeKind, isProjectUntranslated, lifeListPage, lifePostPage, listPage, notesPage, notFoundPage, postPage, tagsPage, untranslatedPostPage } from "./templates.ts";
 import type { Html, LifeKind, ListBrowse, PostCardData, SiteConfig, TagNav } from "./templates.ts";
 
 /** 목록 한 페이지의 글 수 (관리자 목록과 같은 10개) */
@@ -345,7 +345,7 @@ function searchFiles(locale: Locale, cards: PostCardData[], bodyHtmlOf: Readonly
       dt: `${m.projectPeriod(project.startedOn, project.endedOn)} · ${m.projectStatus[project.status]}`,
       g: project.tags,
       s: project.summary ?? "",
-      ...(locale !== SOURCE_LOCALE ? { l: SOURCE_LOCALE, kr: true as const } : {}),
+      ...(isProjectUntranslated(locale) ? { l: SOURCE_LOCALE, kr: true as const } : {}),
     });
     bodies.push(detail ? htmlToText(renderDocument(project.body).html) : "");
   }

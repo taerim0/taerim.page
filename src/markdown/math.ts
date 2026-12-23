@@ -1,4 +1,4 @@
-import type { StateBlock } from "markdown-it";
+import type { StateBlock, StateInline } from "markdown-it";
 import type { MarkdownModule } from "./types.ts";
 
 /**
@@ -15,9 +15,13 @@ export const mathModule: MarkdownModule = {
   name: "math",
   setup(md) {
     md.block.ruler.before("fence", "math_block", mathBlock, { alt: ["paragraph", "reference", "blockquote", "list"] });
+    // 글 조각(state)마다 찾기 하나를 계속 씀 (닫히지 않는 $가 많아도 같은 곳을 다시 훑지 않게)
+    const finders = new WeakMap<StateInline, (start: number) => number>();
     md.inline.ruler.before("escape", "math_inline", (state, silent) => {
       if (state.src.charCodeAt(state.pos) !== DOLLAR) return false;
-      const end = inlineMathEnd(state.src, state.pos);
+      let find = finders.get(state);
+      if (!find) finders.set(state, (find = inlineMathFinder(state.src)));
+      const end = find(state.pos);
       if (end === -1) return false;
       if (!silent) {
         const token = state.push("math_inline", "", 0);
@@ -63,22 +67,54 @@ const BACKSLASH = 0x5c;
  * - 여는 $ 뒤 공백 ✗, 닫는 $ 앞 공백 ✗, 닫는 $ 뒤 숫자 ✗, 빈 수식 ✗, \$ 는 건너뜀
  */
 export function inlineMathEnd(src: string, start: number): number {
-  if (src.charCodeAt(start) !== DOLLAR || src.charCodeAt(start + 1) === DOLLAR) return -1;
-  const first = src[start + 1];
-  if (first === undefined || /\s/.test(first)) return -1;
+  return inlineMathFinder(src)(start);
+}
+
+/**
+ * 한 글에서 inlineMathEnd를 여러 번 부를 때 쓰는 찾기. 결과는 같고, 닫는 $가 없다고 확인한 구간은 다시 훑지 않는다
+ * (안 그러면 닫히지 않는 $가 많은 긴 문단에서 걸리는 시간이 길이의 제곱으로 늘어남)
+ */
+export function inlineMathFinder(src: string): (start: number) => number {
+  /** 이 구간(from부터 to 앞까지)에서 시작하면 닫는 $가 없음 */
+  let from = 0;
+  let to = 0;
+  return (start) => {
+    if (src.charCodeAt(start) !== DOLLAR || src.charCodeAt(start + 1) === DOLLAR) return -1;
+    const first = src[start + 1];
+    if (first === undefined || /\s/.test(first)) return -1;
+    // \$로 건너뛴 $는 훑는 순서가 달라서 따로 찾는다
+    if (start > from && start < to && !isEscaped(src, start)) return -1;
+    const { end, stop } = scanInlineMath(src, start);
+    if (end === -1) [from, to] = [start, stop];
+    return end;
+  };
+}
+
+/** src[at] 바로 앞의 \ 개수가 홀수인지 */
+function isEscaped(src: string, at: number): boolean {
+  let slashes = 0;
+  while (src.charCodeAt(at - 1 - slashes) === BACKSLASH) slashes++;
+  return slashes % 2 === 1;
+}
+
+/** 닫는 $를 찾아 end로. 없으면 end는 -1, stop은 훑기를 멈춘 곳(문단 끝) */
+function scanInlineMath(src: string, start: number): { end: number; stop: number } {
   for (let i = start + 1; i < src.length; i++) {
     const code = src.charCodeAt(i);
     if (code === BACKSLASH) {
       i++; // \$ 등 다음 글자는 건너뜀
       continue;
     }
-    if (src[i] === "\n" && src[i + 1] === "\n") return -1; // 문단을 넘지 않음
+    if (src[i] === "\n" && src[i + 1] === "\n") return { end: -1, stop: i }; // 문단을 넘지 않음
     if (code !== DOLLAR) continue;
     if (/\s/.test(src[i - 1]!) || /[0-9]/.test(src[i + 1] ?? "")) continue; // 닫는 $가 아님 → 계속 찾기
-    return i;
+    return { end: i, stop: i };
   }
-  return -1;
+  return { end: -1, stop: src.length };
 }
+
+/** 글마다 "이 줄들(from 다음부터 to 앞까지)에는 $$로 끝나는 줄이 없음"을 기억 (닫히지 않는 $$가 많아도 다시 훑지 않게) */
+const unclosedLines = new WeakMap<StateBlock, { from: number; to: number }>();
 
 /** 블록 수식: 줄 처음(들여쓰기 3칸까지)의 `$$`부터 `$$`로 끝나는 줄까지. 한 줄에 `$$ … $$`도 됨 */
 function mathBlock(state: StateBlock, startLine: number, endLine: number, silent: boolean): boolean {
@@ -94,6 +130,8 @@ function mathBlock(state: StateBlock, startLine: number, endLine: number, silent
   if (sameLineEnd) {
     content = firstLine.trimEnd().slice(0, -2).trim();
   } else {
+    const unclosed = unclosedLines.get(state);
+    if (unclosed && startLine >= unclosed.from && endLine <= unclosed.to) return false;
     const lines = firstLine.trim() ? [firstLine.trim()] : [];
     let closed = false;
     while (++nextLine < endLine) {
@@ -109,7 +147,10 @@ function mathBlock(state: StateBlock, startLine: number, endLine: number, silent
       }
       lines.push(state.src.slice(state.bMarks[nextLine]!, lineEnd).replace(/^\s+/, ""));
     }
-    if (!closed) return false; // 닫히지 않은 $$ 는 수식이 아님 (글자 그대로)
+    if (!closed) {
+      unclosedLines.set(state, { from: startLine, to: nextLine });
+      return false; // 닫히지 않은 $$ 는 수식이 아님 (글자 그대로)
+    }
     content = lines.join("\n");
   }
   if (content.trim() === "") return false;

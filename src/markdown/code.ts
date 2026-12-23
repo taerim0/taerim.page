@@ -86,14 +86,14 @@ export function parseFenceInfo(info: string): FenceOptions {
   };
   const titleParts: string[] = [];
   let explicitTitle: string | null = null;
-  const marked = new Set<number>();
+  const ranges: LineRange[] = [];
   for (const raw of pieces) {
     const piece = raw.trim();
     const word = piece.toLowerCase();
     if (word === "diff") options.diff = true;
     else if (word === "toggle") options.toggle = true;
     else if (word === "ln") options.lineNumbers = true;
-    else if (LINE_SPEC.test(piece)) for (const n of lineNumbersIn(piece)) marked.add(n);
+    else if (LINE_SPEC.test(piece)) ranges.push(...lineRangesIn(piece));
     else if (word.startsWith("title=")) explicitTitle = piece.slice("title=".length).trim();
     else if (piece !== "") titleParts.push(piece);
   }
@@ -102,18 +102,30 @@ export function parseFenceInfo(info: string): FenceOptions {
     options.lang = null;
   }
   options.title = explicitTitle || titleParts.join("|") || null;
-  options.marked = marked;
+  options.marked = linesIn(ranges);
   return options;
 }
 
-/** "{2,4-5}" → 2, 4, 5 */
-function lineNumbersIn(spec: string): number[] {
-  const numbers: number[] = [];
-  for (const part of spec.slice(1, -1).split(",")) {
+type LineRange = [from: number, to: number];
+
+/** "{2,4-5}" → [2, 2], [4, 5] */
+function lineRangesIn(spec: string): LineRange[] {
+  return spec.slice(1, -1).split(",").map((part) => {
     const [from, to = from] = part.split("-").map((n) => Number(n.trim()));
-    for (let n = Math.max(1, from!); n <= Math.min(to!, MAX_MARKED_LINE); n++) numbers.push(n);
+    return [from!, to!];
+  });
+}
+
+/** 범위들에 든 줄 번호. 겹친 범위를 많이 써도 줄마다 한 번만 센다 */
+function linesIn(ranges: LineRange[]): Set<number> {
+  const lines = new Set<number>();
+  let next = 1;
+  for (const [from, to] of ranges.sort((a, b) => a[0] - b[0])) {
+    const last = Math.min(to, MAX_MARKED_LINE);
+    for (let n = Math.max(from, next); n <= last; n++) lines.add(n);
+    next = Math.max(next, last + 1);
   }
-  return numbers;
+  return lines;
 }
 
 // ── 출력 ──────────────────────────────────────────────

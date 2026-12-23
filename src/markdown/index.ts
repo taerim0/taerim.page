@@ -23,7 +23,7 @@ export type { EmbedResolver, EmbedView } from "./embed.ts";
 export type { CodeHighlighter, FenceOptions, HighlightToken } from "./code.ts";
 export { imageModule } from "./image.ts";
 export { indentModule } from "./indent.ts";
-export { inlineMathEnd, mathModule, setMathRenderer } from "./math.ts";
+export { inlineMathEnd, inlineMathFinder, mathModule, setMathRenderer } from "./math.ts";
 export type { MathRenderer } from "./math.ts";
 export { quoteModule } from "./quote.ts";
 export { strikethroughModule } from "./strikethrough.ts";

@@ -1,4 +1,4 @@
-import { inlineMathEnd } from "../markdown/math.ts";
+import { inlineMathFinder } from "../markdown/math.ts";
 
 /**
  * 코드 블록 보호 (설계 12-8).
@@ -97,13 +97,14 @@ export function mathPlaceholder(index: number): string {
 
 /**
  * 수식을 [[MATH_n]] 자리표로. 블록($$ 줄)은 한 줄로, 문장 안($…$)은 그 자리에.
- * 인라인 코드(`…`) 안의 $는 건드리지 않는다. 찾는 규칙은 렌더러와 같음(inlineMathEnd)
+ * 인라인 코드(`…`) 안의 $는 건드리지 않는다. 찾는 규칙은 렌더러와 같음(inlineMathFinder)
  */
 export function protectMath(text: string): { text: string; maths: ProtectedMath[] } {
   const maths: ProtectedMath[] = [];
   // 1) 블록: 줄 처음(들여쓰기 3칸까지) $$ … $$ 로 끝나는 줄까지
   const lines = text.split("\n");
   const out: string[] = [];
+  let canClose = true; // 뒤에 $$로 끝나는 줄이 없다고 확인하면 false (줄마다 끝까지 다시 훑지 않게)
   for (let i = 0; i < lines.length; i++) {
     const open = /^( {0,3})\$\$(.*)$/.exec(lines[i]!);
     if (!open) {
@@ -113,8 +114,9 @@ export function protectMath(text: string): { text: string; maths: ProtectedMath[
     const rest = open[2]!.trimEnd();
     let end = -1;
     if (rest.length > 2 && rest.endsWith("$$")) end = i;
-    else for (let j = i + 1; j < lines.length; j++) if (lines[j]!.trimEnd().endsWith("$$")) { end = j; break; }
+    else if (canClose) for (let j = i + 1; j < lines.length; j++) if (lines[j]!.trimEnd().endsWith("$$")) { end = j; break; }
     if (end === -1) {
+      canClose = false;
       out.push(lines[i]!); // 닫히지 않은 $$ 는 수식이 아님 (렌더러와 같음)
       continue;
     }
@@ -124,6 +126,7 @@ export function protectMath(text: string): { text: string; maths: ProtectedMath[
   }
   // 2) 문장 안: 인라인 코드 밖의 $…$
   const joined = out.join("\n");
+  const findMathEnd = inlineMathFinder(joined);
   let result = "";
   for (let i = 0; i < joined.length; i++) {
     const ch = joined[i]!;
@@ -142,7 +145,7 @@ export function protectMath(text: string): { text: string; maths: ProtectedMath[
       }
     }
     if (ch === "$") {
-      const end = inlineMathEnd(joined, i);
+      const end = findMathEnd(i);
       if (end !== -1) {
         result += mathPlaceholder(maths.length);
         maths.push({ source: joined.slice(i, end + 1), block: false });

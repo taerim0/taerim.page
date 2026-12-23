@@ -175,6 +175,11 @@ function activityRow(activity, selected) {
   return el("li", {}, link);
 }
 
+/** 지금 고른 활동으로 상세를 다시 그림 (묶음을 불러오는 동안 다른 줄을 골랐을 수 있음) */
+function redrawDetail() {
+  renderDetail(items.find((activity) => activity.id === readState().id) ?? null);
+}
+
 /** 오른쪽 상세 @param {Activity | null} activity */
 function renderDetail(activity) {
   if (!activity || !WIDE.matches) {
@@ -185,9 +190,9 @@ function renderDetail(activity) {
   const length = charCount(activity.body);
   const body = el("article", { class: "preview act-detail-body" });
   if (activity.body) {
-    loadHighlighterFor(activity.body, () => renderDetail(activity));
-    loadMathFor(activity.body, () => renderDetail(activity));
-    loadEmbedsFor(activity.body, () => renderDetail(activity));
+    loadHighlighterFor(activity.body, redrawDetail);
+    loadMathFor(activity.body, redrawDetail);
+    loadEmbedsFor(activity.body, redrawDetail);
     // 우리 렌더러가 만든 HTML만 넣음 (편집 미리보기와 같음)
     body.innerHTML = renderMarkdown(activity.body);
   }
@@ -292,7 +297,7 @@ document.addEventListener("keydown", (event) => {
   select(next.id, { focus: true });
 });
 
-WIDE.addEventListener("change", () => renderDetail(items.find((activity) => activity.id === readState().id) ?? null));
+WIDE.addEventListener("change", redrawDetail);
 window.addEventListener("popstate", render);
 
 async function load() {

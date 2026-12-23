@@ -90,7 +90,7 @@ function fill(activity, draft) {
   for (const field of FIELDS) inputs[field].value = activity?.[field] ?? "";
   if (!activity) inputs.date.value = today();
   saved = snapshot();
-  if (draft) for (const [field, value] of Object.entries(draft)) if (field !== "date") inputs[/** @type {typeof FIELDS[number]} */ (field)].value = value ?? "";
+  if (draft) for (const field of FIELDS) if (field !== "date") inputs[field].value = draft[field] ?? "";
   $("saved-at").textContent = activity ? `저장 ${formatDateTime(activity.updatedAt)}` : draft ? "새 활동 (복제)" : "새 활동";
   deleteButton.hidden = activity === null;
   duplicateButton.hidden = activity === null;

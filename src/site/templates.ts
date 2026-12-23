@@ -15,7 +15,8 @@ import type { TocItem } from "../markdown/index.ts";
 import type { SiteSettings } from "../settings/settings.ts";
 import { DEFAULT_AVATAR } from "../settings/settings.ts";
 import type { TagTree } from "../posts/tag-tree.ts";
-import type { Post, TagCount } from "../posts/types.ts";
+import { isLifeKind, kindOf, LIFE_KINDS } from "../posts/types.ts";
+import type { LifeKind, Post, TagCount } from "../posts/types.ts";
 import type { ArchiveActivity, ArchiveYear } from "./archive.ts";
 import type { SiteStats } from "./stats.ts";
 import type { Project } from "../projects/projects.ts";
@@ -23,7 +24,7 @@ import { formatDate, formatDay, SITE_SCRIPT, LOCALES, localizedPath, MESSAGES, S
 import type { Locale } from "./i18n.ts";
 import type { TagScope } from "./paths.ts";
 import type { ImageSize } from "./images.ts";
-import { activityAnchor, ARCHIVE_PATH, DAILY_PATH, entryPath, NOTES_PATH, TRAVEL_PATH, pagePath, projectPath, PROJECTS_PATH, SCOPE_PATHS, scopedTagPath, postPath, POSTS_PATH, SEARCH_BODY_PATH, SEARCH_INDEX_PATH, SEARCH_PATH, STATS_PATH, tagPath, TAGS_PATH } from "./paths.ts";
+import { activityAnchor, ARCHIVE_PATH, DAILY_PATH, entryPath, NOTES_PATH, scopeOfKind, TRAVEL_PATH, pagePath, projectPath, PROJECTS_PATH, SCOPE_PATHS, scopedTagPath, postPath, POSTS_PATH, SEARCH_BODY_PATH, SEARCH_INDEX_PATH, SEARCH_PATH, STATS_PATH, tagPath, TAGS_PATH } from "./paths.ts";
 
 /** 템플릿 결과 (값이 모두 동기라 실제로는 바로 문자열이 나오지만, 타입상 Promise일 수 있음 → 빌드에서 await) */
 export type Html = HtmlEscapedString | Promise<HtmlEscapedString>;
@@ -91,7 +92,7 @@ interface LayoutProps {
   /** <body> class (홈 page-home, 글 page-post, 목록 page-list, 제목 + 카드 한 장 page-plain (설계 16-15), 없으면 page-basic) */
   bodyClass?: string;
   /** 머리 메뉴에서 지금 표시할 칸 (설계 16-1: 초록 밑줄) */
-  section?: "posts" | "notes" | "projects" | "travel" | "daily" | "archive" | "search" | "stats";
+  section?: TagScope | "archive" | "search" | "stats";
   /** 이 페이지에만 붙일 모듈 스크립트 (검색 페이지의 /assets/search.js) */
   moduleScript?: string;
   body: Html;
@@ -415,14 +416,6 @@ function browseCards(locale: Locale, browse: ListBrowse, current: string | undef
         </section>`}`;
 }
 
-/** Life 종류 (설계 29) */
-export type LifeKind = "travel" | "daily";
-
-/** 종류 → 태그 갈래 (설계 19·29) */
-function scopeOfKind(kind: Post["kind"]): TagScope {
-  return kind === "note" ? "notes" : kind === "travel" || kind === "daily" ? kind : "posts";
-}
-
 /** 글·노트·여행·일상의 태그 링크 (그 종류의 탭 안으로, 설계 19·29) */
 function tagLinks(locale: Locale, post: PostCardData): Html[] {
   return post.tags.map((tag) => html` <a class="tag" href="${localizedPath(locale, scopedTagPath(scopeOfKind(post.kind), tag))}">#${tag}</a>`);
@@ -509,7 +502,7 @@ export function postPage({ site, locale = SOURCE_LOCALE, post, bodyHtml, toc, al
     math: hasMath(bodyHtml),
     moduleScript: site.giscus ? COMMENTS_SCRIPT : undefined,
     bodyClass: "page-post",
-    section: post.kind === "note" ? "notes" : "posts",
+    section: scopeOfKind(post.kind),
     body: postLayout(locale, toc, html`${article(locale, post, bodyHtml, views, true)}
         ${postNav(locale, neighbors)}
         ${site.giscus ? comments(locale, site.giscus, post.id) : ""}`),
@@ -626,17 +619,7 @@ export function untranslatedPostPage({ site, locale, post, bodyHtml }: Untransla
         </section>
       </div>
     </div>`;
-  return layout({ site, locale, title: post.title, path: entryPath(post), image: post.thumbnail, noindex: true, math: hasMath(bodyHtml), bodyClass: "page-post", section: sectionOfKind(post.kind), body });
-}
-
-/** 머리 메뉴에서 켤 칸 (그 글의 종류) */
-function sectionOfKind(kind: Post["kind"]): "posts" | "notes" | LifeKind {
-  return kind === "note" ? "notes" : isLifeKind(kind) ? kind : "posts";
-}
-
-/** 여행·일상인지 (설계 29) */
-export function isLifeKind(kind: Post["kind"]): kind is LifeKind {
-  return kind === "travel" || kind === "daily";
+  return layout({ site, locale, title: post.title, path: entryPath(post), image: post.thumbnail, noindex: true, math: hasMath(bodyHtml), bodyClass: "page-post", section: scopeOfKind(post.kind), body });
 }
 
 // ── Life: 여행·일상 (설계 29) ─────────────────────────
@@ -943,7 +926,6 @@ function homeLife(locale: Locale, life: { posts: PostCardData[]; tags: TagCount[
 
 /** 홈 맨 위 큰 카드 (설계 16-1): 넓으면 그림 왼쪽·글 오른쪽, 좁으면 그림 위. 대표 이미지가 없으면 기본 그림 */
 function featuredCard(site: SiteConfig, locale: Locale, post: PostCardData, imageSizes?: ReadonlyMap<string, ImageSize>): Html {
-  const m = MESSAGES[locale];
   const src = post.thumbnail || site.defaultThumbnail;
   const size = imageSizes?.get(src);
   const korean = isUntranslated(locale, post);
@@ -1024,7 +1006,7 @@ export function archivePage({ site, locale = SOURCE_LOCALE, years }: { site: Sit
               ).map(([kind, label]) => html`<button class="ag-kind" type="button" data-archive-kind="${kind}" aria-pressed="true">${label}</button>`)}
             </div>
             <div class="ag-group is-life">
-              ${(["travel", "daily"] as const).map(
+              ${LIFE_KINDS.map(
                 (kind) => html`<button class="ag-kind" type="button" data-archive-kind="${kind}" aria-pressed="true">${m.life[kind].nav}</button>`,
               )}
               <span class="ag-div" aria-hidden="true"></span>
@@ -1107,7 +1089,7 @@ const NOTE_ICON = '<svg viewBox="0 0 16 16" aria-hidden="true"><rect x="4" y="1.
 function archivePostLine(locale: Locale, date: string, post: PostCardData): Html {
   const m = MESSAGES[locale];
   const korean = isUntranslated(locale, post);
-  const kind = post.kind ?? "post";
+  const kind = kindOf(post);
   // 노트·여행·일상은 옅은 꼬리표 (설계 16-20, 30-3)
   const note = kind !== "post";
   const label = kind === "note" ? m.noteBadge : isLifeKind(kind) ? m.life[kind].nav : m.postBadge;

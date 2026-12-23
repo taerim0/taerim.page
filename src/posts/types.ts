@@ -1,12 +1,13 @@
 /** 글 상태. draft = 초안, published = 공개 대상(다음 배포에 포함) */
 export type PostStatus = "draft" | "published";
 
-/**
- * 글 한 편.
- * 시각은 모두 ISO 8601 UTC 문자열이다. (예: "2026-11-07T10:00:00.000Z")
- */
+const TECH_KINDS = ["post", "note"] as const;
+/** Life 쪽 종류 (설계 27, 29). 새 Life 종류는 여기에 더하면 쪽 판정·목록·검색 제외가 함께 따라감 */
+export const LIFE_KINDS = ["travel", "daily"] as const;
+export type LifeKind = (typeof LIFE_KINDS)[number];
+
 /** 글 종류 (설계 17, 27, 29): 글 = 다른 사람이 읽는 글, 노트 = 공부 정리, 여행·일상 = Life 쪽 */
-export const POST_KINDS = ["post", "note", "travel", "daily"] as const;
+export const POST_KINDS = [...TECH_KINDS, ...LIFE_KINDS] as const;
 export type PostKind = (typeof POST_KINDS)[number];
 
 /** 쪽 (설계 27): Tech = 글·노트·프로젝트·활동, Life = 여행·일상. 글에는 저장하지 않고 종류에서 계산 */
@@ -14,11 +15,16 @@ export const TAG_SIDES = ["tech", "life"] as const;
 export type Side = (typeof TAG_SIDES)[number];
 
 /** 쪽마다 종류 (설계 28: 관리자 Tech/Life 탭) */
-export const KINDS_OF_SIDE: Readonly<Record<Side, readonly PostKind[]>> = { tech: ["post", "note"], life: ["travel", "daily"] };
+export const KINDS_OF_SIDE: Readonly<Record<Side, readonly PostKind[]>> = { tech: TECH_KINDS, life: LIFE_KINDS };
+
+/** Life 쪽 종류(여행·일상)인지 (설계 29). 종류가 없으면 글이라 아님 */
+export function isLifeKind(kind: PostKind | undefined): kind is LifeKind {
+  return (LIFE_KINDS as readonly (PostKind | undefined)[]).includes(kind);
+}
 
 /** 종류가 속한 쪽 */
 export function sideOfKind(kind: PostKind): Side {
-  return kind === "travel" || kind === "daily" ? "life" : "tech";
+  return isLifeKind(kind) ? "life" : "tech";
 }
 
 /** 종류 이름 (오류 문구용) */
@@ -32,6 +38,10 @@ export function kindOf(post: { kind?: PostKind }): PostKind {
   return post.kind ?? "post";
 }
 
+/**
+ * 글 한 편.
+ * 시각은 모두 ISO 8601 UTC 문자열이다. (예: "2026-11-07T10:00:00.000Z")
+ */
 export interface Post {
   /** 순번 id. 글 주소(/posts/{id})로도 쓴다. 한 번 정해지면 바뀌지 않는다. */
   id: number;

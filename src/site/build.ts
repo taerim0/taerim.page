@@ -13,8 +13,8 @@ import { byProjectOrder } from "../projects/projects.ts";
 import { renderDocument, renderMarkdown } from "../markdown/index.ts";
 import { compareTagNames } from "../posts/tag-order.ts";
 import { TagTree } from "../posts/tag-tree.ts";
-import { kindOf, POST_KINDS } from "../posts/types.ts";
-import type { Post, TagCount, TagParent } from "../posts/types.ts";
+import { isLifeKind, kindOf, LIFE_KINDS, POST_KINDS } from "../posts/types.ts";
+import type { LifeKind, Post, TagCount, TagParent } from "../posts/types.ts";
 import type { ImageInfo } from "../images/types.ts";
 import type { PublishedTranslation } from "../translations/types.ts";
 import { formatDate, formatDay, LOCALES, localizedPath, MESSAGES, SOURCE_LOCALE } from "./i18n.ts";
@@ -27,9 +27,9 @@ import { computeStats } from "./stats.ts";
 import type { SiteStats } from "./stats.ts";
 import type { SearchBodies, SearchIndex, SearchItem } from "./search.ts";
 import type { ArchiveActivity } from "./archive.ts";
-import { ARCHIVE_PATH, activityAnchor, DAILY_PATH, entryPath, NOTES_PATH, TRAVEL_PATH, pagePath, projectPath, PROJECTS_PATH, scopedTagPath, postPath, POSTS_PATH, SEARCH_BODY_PATH, SEARCH_INDEX_PATH, SEARCH_PATH, STATS_PATH, tagPath, TAGS_PATH } from "./paths.ts";
-import { absoluteUrl, archivePage, hasProjectDetail, HOME_PROJECT_COUNT, projectPage, projectsPage, searchPage, tagAllPage, TAG_ALL_POST_COUNT, statsPage, HOME_ACTIVITY_COUNT, HOME_LIFE_COUNT, HOME_NOTE_COUNT, HOME_POST_COUNT, homePage, isLifeKind, isProjectUntranslated, lifeListPage, lifePostPage, listPage, notesPage, notFoundPage, postPage, tagsPage, untranslatedPostPage } from "./templates.ts";
-import type { Html, LifeKind, ListBrowse, PostCardData, SiteConfig, TagNav } from "./templates.ts";
+import { ARCHIVE_PATH, activityAnchor, entryPath, NOTES_PATH, pagePath, projectPath, PROJECTS_PATH, SCOPE_PATHS, scopedTagPath, postPath, POSTS_PATH, SEARCH_BODY_PATH, SEARCH_INDEX_PATH, SEARCH_PATH, STATS_PATH, tagPath, TAGS_PATH } from "./paths.ts";
+import { absoluteUrl, archivePage, hasProjectDetail, HOME_PROJECT_COUNT, projectPage, projectsPage, searchPage, tagAllPage, TAG_ALL_POST_COUNT, statsPage, HOME_ACTIVITY_COUNT, HOME_LIFE_COUNT, HOME_NOTE_COUNT, HOME_POST_COUNT, homePage, isProjectUntranslated, lifeListPage, lifePostPage, listPage, notesPage, notFoundPage, postPage, tagsPage, untranslatedPostPage } from "./templates.ts";
+import type { Html, ListBrowse, PostCardData, SiteConfig, TagNav } from "./templates.ts";
 
 /** 목록 한 페이지의 글 수 (관리자 목록과 같은 10개) */
 export const SITE_PAGE_SIZE = 10;
@@ -169,7 +169,7 @@ export async function buildSite({ site: baseSite, settings, activities = [], pro
     // 여행·일상 목록과 태그 페이지 (설계 29-3·29-5): 큰 가로 카드, 10개씩
     for (const kind of LIFE_KINDS) {
       const list = publishedLife.get(kind)!;
-      for (const [path, page] of lifePages(site, locale, kind, cardsOf(list), LIFE_PATHS[kind], imageSizes, lifeBrowse(kind))) await add(path, page);
+      for (const [path, page] of lifePages(site, locale, kind, cardsOf(list), SCOPE_PATHS[kind], imageSizes, lifeBrowse(kind))) await add(path, page);
       for (const { name } of lifeTags.get(kind)!) {
         const tagged = list.filter((post) => post.tags.includes(name));
         for (const [path, page] of lifePages(site, locale, kind, cardsOf(tagged), scopedTagPath(kind, name), imageSizes, lifeBrowse(kind), name, navOf(name, lifeTags.get(kind)!))) await add(path, page);
@@ -401,10 +401,6 @@ export function kindRedirects(posts: readonly Post[]): string[] {
   }
   return lines;
 }
-
-/** Life 종류와 목록 주소 (설계 29) */
-const LIFE_KINDS: readonly LifeKind[] = ["travel", "daily"];
-const LIFE_PATHS: Readonly<Record<LifeKind, string>> = { travel: TRAVEL_PATH, daily: DAILY_PATH };
 
 /**
  * Tech 쪽 글(글·노트)인지. 설계 29·30: 검색·RSS·통계·프로젝트 관련 글은 Tech만 (검색은 사용자 "일단 검색에서 제외"),

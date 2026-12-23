@@ -2,39 +2,16 @@
  * 블로그 주소(경로) 만들기.
  * 글·태그 링크는 반드시 여기 함수로 만든다. 직접 문자열을 이어 붙이지 않는다.
  */
+import type { LifeKind, PostKind } from "../posts/types.ts";
 
 /** 글 주소. 예) 42 → "/posts/42" */
 export function postPath(id: number): string {
   return `/posts/${id}`;
 }
 
-/** 노트 주소 (설계 17). 예) 42 → "/notes/42" */
-export function notePath(id: number): string {
-  return `/notes/${id}`;
-}
-
-/** 여행 주소 (설계 27). 예) 42 → "/travel/42" */
-export function travelPath(id: number): string {
-  return `${TRAVEL_PATH}/${id}`;
-}
-
-/** 일상 주소 (설계 29). 예) 42 → "/daily/42" */
-export function dailyPath(id: number): string {
-  return `${DAILY_PATH}/${id}`;
-}
-
-/** 글·노트·여행·일상 그 종류의 주소 (설계 17·27·29). 종류가 없으면 글 */
-export function entryPath(post: { id: number; kind?: "post" | "note" | "travel" | "daily" }): string {
-  switch (post.kind) {
-    case "note":
-      return notePath(post.id);
-    case "travel":
-      return travelPath(post.id);
-    case "daily":
-      return dailyPath(post.id);
-    default:
-      return postPath(post.id);
-  }
+/** 글·노트·여행·일상 그 종류의 주소 (설계 17·27·29). 종류가 없으면 글. 예) 노트 42 → "/notes/42" */
+export function entryPath(post: { id: number; kind?: PostKind }): string {
+  return `${SCOPE_PATHS[scopeOfKind(post.kind)]}/${post.id}`;
 }
 
 /**
@@ -67,10 +44,18 @@ export function projectPath(id: number): string {
 }
 
 /** 태그 갈래 (설계 19, 29): 탭 안의 태그는 그 탭 것만 */
-export type TagScope = "posts" | "notes" | "projects" | "travel" | "daily";
+export type TagScope = "posts" | "notes" | "projects" | LifeKind;
 
 /** 갈래의 목록 주소 */
 export const SCOPE_PATHS: Readonly<Record<TagScope, string>> = { posts: POSTS_PATH, notes: NOTES_PATH, projects: PROJECTS_PATH, travel: TRAVEL_PATH, daily: DAILY_PATH };
+
+/** 종류마다 속한 탭 (설계 19·29). 새 종류를 빠뜨리면 타입 검사가 알려 줌 */
+const SCOPE_OF_KIND: Readonly<Record<PostKind, Exclude<TagScope, "projects">>> = { post: "posts", note: "notes", travel: "travel", daily: "daily" };
+
+/** 종류 → 탭: 태그 링크가 갈 곳, 머리 메뉴에서 켤 칸. 종류가 없으면 글 */
+export function scopeOfKind(kind: PostKind = "post"): Exclude<TagScope, "projects"> {
+  return SCOPE_OF_KIND[kind];
+}
 
 /** 탭 안 태그 페이지 (설계 19). 예) ("posts", "개발") → "/posts/tags/개발". 모두 보기는 tagPath */
 export function scopedTagPath(scope: TagScope, tag: string): string {

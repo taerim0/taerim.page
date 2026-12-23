@@ -5,7 +5,7 @@ import { inlineMathFinder } from "../markdown/math.ts";
  * 번역 모델에 보내기 전에 ```·~~~ 코드 블록을 `[[CODE_1]]` 한 줄로 바꾸고, 받은 뒤 원래대로 되돌린다.
  * → 모델이 코드를 건드릴 수 없고, 보내는 양도 줄어든다.
  *
- * - 여는 줄: (들여쓰기) + ``` 또는 ~~~ 3개 이상 (+ 언어 이름). 닫는 줄: 같은 글자가 여는 것 이상 + 공백만
+ * - 여는 줄: (들여쓰기) + ``` 또는 ~~~ 3개 이상 (+ 언어 이름). 닫는 줄: (여는 줄 들여쓰기 + 3칸까지) 같은 글자가 여는 것 이상 + 공백만
  * - 닫히지 않은 블록은 글 끝까지 (Markdown 규칙과 같음)
  * - 자리표 줄은 여는 줄의 들여쓰기를 그대로 둔다 (목록 안 코드 블록의 구조 유지)
  * - 인용(>) 안의 코드 블록은 보호하지 않는다 (그대로 보냄 — 드물고, 안 해도 깨지지는 않음)
@@ -37,15 +37,27 @@ export function protectCodeBlocks(markdown: string): ProtectedText {
       continue;
     }
     const fence = open[2]!;
-    const close = new RegExp(`^[ \\t]*${fence[0] === "`" ? "`" : "~"}{${fence.length},}[ \\t]*$`);
+    const close = new RegExp(`^([ \\t]*)${fence[0] === "`" ? "`" : "~"}{${fence.length},}[ \\t]*$`);
+    const maxIndent = indentWidth(open[1]!) + 3; // 더 들여쓴 ```는 코드의 일부
+    const closes = (line: string) => {
+      const match = close.exec(line);
+      return match !== null && indentWidth(match[1]!) <= maxIndent;
+    };
     let end = i + 1;
-    while (end < lines.length && !close.test(lines[end]!)) end++;
+    while (end < lines.length && !closes(lines[end]!)) end++;
     const last = Math.min(end, lines.length - 1);
     out.push(open[1]! + placeholder(blocks.length));
     blocks.push(lines.slice(i, last + 1).join("\n"));
     i = last;
   }
   return { text: out.join("\n"), blocks };
+}
+
+/** 들여쓰기 칸 수 (탭은 4칸 자리까지) */
+function indentWidth(indent: string): number {
+  let width = 0;
+  for (const char of indent) width += char === "\t" ? 4 - (width % 4) : 1;
+  return width;
 }
 
 /** 자리표마다 [개수, 혼자 한 줄에 있는지] */

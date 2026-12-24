@@ -938,12 +938,15 @@ window.addEventListener("beforeunload", (event) => {
 // ── 글 정보 팝업 (설계 16-12) ───────────────────────────
 
 /** 팝업을 열 때의 값 ([취소]·Esc면 이 값으로 되돌림) */
-let metaSnapshot = /** @type {{ summary: string, thumbnail: string, tags: string[] } | null} */ (null);
+let metaSnapshot = /** @type {{ summary: string, thumbnail: string, tags: string[], kind: Kind } | null} */ (null);
+/** 팝업을 연 한 번. 취소한 뒤에 끝난 업로드는 버린다 */
+let metaSession = { cancelled: false };
 
 /** @param {{ keepErrors?: boolean }} [options] */
 function openMeta(options = {}) {
   if (metaDialog.open) return;
-  metaSnapshot = { summary: inputs.summary.value, thumbnail: inputs.thumbnail.value, tags: [...tags] };
+  metaSnapshot = { summary: inputs.summary.value, thumbnail: inputs.thumbnail.value, tags: [...tags], kind };
+  metaSession = { cancelled: false };
   if (!options.keepErrors) {
     for (const field of /** @type {const} */ (["summary", "thumbnail", "tags"])) clearErrors(field);
   }
@@ -958,10 +961,16 @@ function openMeta(options = {}) {
 
 /** [취소]·Esc·× : 팝업에서 고친 것을 버림 */
 function cancelMeta() {
+  metaSession.cancelled = true;
   if (metaSnapshot) {
     inputs.summary.value = metaSnapshot.summary;
     inputs.thumbnail.value = metaSnapshot.thumbnail;
     tags = metaSnapshot.tags;
+    // 새 글의 종류는 화면에만 있어서 같이 되돌림 (있는 글은 고를 때 이미 서버에 저장)
+    if (postId === null) {
+      kind = metaSnapshot.kind;
+      useTagNodes(allTagNodes);
+    }
     metaSnapshot = null;
     renderThumb();
     renderTags();
@@ -1056,8 +1065,11 @@ thumbFile.addEventListener("change", async () => {
   if (!file) return;
   thumbUpload.disabled = true;
   thumbUpload.textContent = "올리는 중…";
+  const session = metaSession;
   try {
-    inputs.thumbnail.value = await uploadImageFile(file);
+    const url = await uploadImageFile(file);
+    if (session.cancelled) return;
+    inputs.thumbnail.value = url;
     onEdit("thumbnail");
     renderThumb();
   } catch (error) {

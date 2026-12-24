@@ -206,7 +206,8 @@ function bindDrag(row, index) {
   row.addEventListener("dragover", (event) => {
     if (dragIndex < 0) return;
     event.preventDefault();
-    const after = event.offsetY > row.offsetHeight / 2;
+    // offsetY는 마우스 아래 자식 요소 기준이라 줄 기준으로 잰다
+    const after = event.clientY - row.getBoundingClientRect().top > row.offsetHeight / 2;
     row.classList.toggle("drop-before", !after);
     row.classList.toggle("drop-after", after);
   });
@@ -243,7 +244,8 @@ async function moveTo(from, to) {
 
 /** 오른쪽 상세 @param {Project | null} project @param {boolean} inTrash */
 function renderDetail(project, inTrash) {
-  if (!project || !WIDE.matches) {
+  // 좁은 화면도 휴지통은 목록 아래에 상세 ([되살리기]·[완전 삭제]가 여기에만 있음)
+  if (!project || (!WIDE.matches && !inTrash)) {
     detail.hidden = true;
     return;
   }
@@ -355,16 +357,21 @@ search.addEventListener("compositionend", () => {
   searchTimer = window.setTimeout(() => update({ q: search.value }), 300);
 });
 
-// 줄: 넓은 화면에서 누르면 고르기, 두 번 누르면 편집 (휴지통은 고르기만). 좁은 화면은 바로 편집
+// 줄: 넓은 화면에서 누르면 고르기, 두 번 누르면 편집 (휴지통은 좁은 화면도 고르기만). 좁은 화면은 바로 편집
 list.addEventListener("click", (event) => {
   const row = /** @type {HTMLAnchorElement | null} */ (/** @type {Element} */ (event.target).closest(".admin-row"));
   if (!row) return;
   const inTrash = readState().trash;
   if (inTrash) event.preventDefault();
-  if ((!WIDE.matches && !inTrash) || event.detail === 0 || event.ctrlKey || event.metaKey || event.shiftKey) return;
+  // 휴지통 줄은 갈 곳이 없어서 키보드 Enter(detail 0)도 고르기
+  if ((!WIDE.matches && !inTrash) || (event.detail === 0 && !inTrash) || event.ctrlKey || event.metaKey || event.shiftKey) return;
   event.preventDefault();
   if (event.detail >= 2 && !inTrash) location.href = row.href;
-  else select(Number(row.dataset.id));
+  else {
+    select(Number(row.dataset.id));
+    // 좁은 화면은 상세가 목록 아래라 안 보일 수 있음
+    if (!WIDE.matches) detail.scrollIntoView({ block: "nearest" });
+  }
 });
 
 document.addEventListener("keydown", (event) => {

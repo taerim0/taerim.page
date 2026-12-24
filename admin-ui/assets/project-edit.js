@@ -66,6 +66,8 @@ let uploading = false;
 let view = "detail";
 /** 정보 창을 열 때의 값 */
 let metaBefore = /** @type {{ values: Record<string, string>, tags: string[], visible: boolean }} */ ({ values: {}, tags: [], visible: true });
+/** 정보 창을 연 한 번. 취소한 뒤에 끝난 업로드는 버린다 */
+let metaSession = { cancelled: false };
 
 const snapshot = () => JSON.stringify(currentInput());
 const isDirty = () => snapshot() !== saved;
@@ -282,8 +284,10 @@ async function uploadThumb(file) {
   uploading = true;
   $("thumb-empty").textContent = "올리는 중…";
   refresh();
+  const session = metaSession;
   try {
-    inputs.thumbnail.value = await uploadImageFile(file);
+    const url = await uploadImageFile(file);
+    if (!session.cancelled) inputs.thumbnail.value = url;
   } catch (error) {
     notify(error instanceof Error ? error.message : "이미지를 올리지 못했어요");
   } finally {
@@ -302,11 +306,15 @@ function imageFrom(data) {
 
 function openMeta() {
   metaBefore = { values: Object.fromEntries(META_FIELDS.map((field) => [field, inputs[field].value])), tags: [...tags], visible: visibleBox.checked };
+  metaSession = { cancelled: false };
   metaDialog.showModal();
   inputs.summary.focus();
 }
 
 function cancelMeta() {
+  metaSession.cancelled = true;
+  // 치다 만 태그: 남겨 두면 창이 닫히며 change가 일어나 되돌린 뒤에 붙음
+  tagInput.value = "";
   for (const field of META_FIELDS) inputs[field].value = metaBefore.values[field] ?? "";
   tags = [...metaBefore.tags];
   visibleBox.checked = metaBefore.visible;
@@ -528,7 +536,8 @@ window.addEventListener("keydown", (event) => {
 });
 
 window.addEventListener("beforeunload", (event) => {
-  if (!isDirty()) return;
+  // saved가 비어 있으면 불러오지 못한 화면
+  if (saved === "" || !isDirty()) return;
   event.preventDefault();
   event.returnValue = "";
 });

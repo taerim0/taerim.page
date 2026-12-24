@@ -63,12 +63,15 @@ async function refresh() {
     if (isRunning(run) && polls++ < MAX_POLLS) pollTimer = window.setTimeout(refresh, POLL_MS);
   } catch (error) {
     if (!button || !status) return;
-    button.disabled = true;
     if (error instanceof ApiError && error.code === "unavailable") {
+      button.disabled = true;
       button.title = error.message;
       status.replaceChildren();
     } else {
+      // 잠깐의 끊김·502일 수 있어서 버튼은 켜 두고 다시 확인
+      button.disabled = false;
       status.replaceChildren("배포 상태를 확인하지 못했어요");
+      if (polls++ < MAX_POLLS) pollTimer = window.setTimeout(refresh, POLL_MS);
     }
   }
 }
@@ -84,6 +87,7 @@ button?.addEventListener("click", async () => {
     // GitHub에 실행 기록이 생기기까지 몇 초 걸려서 조금 뒤에 확인
     polls = 0;
     if (status) status.replaceChildren("배포 요청함…");
+    clearTimeout(pollTimer);
     pollTimer = window.setTimeout(refresh, WAIT_MS);
   } catch (error) {
     notify(error instanceof ApiError ? error.message : "배포를 요청하지 못했어요");

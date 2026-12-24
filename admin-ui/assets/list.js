@@ -124,6 +124,11 @@ async function render() {
       postsApi.counts(state.side).catch(() => null),
     ]);
     if (mine !== renderCount) return;
+    // 마지막 쪽이 비면 있는 마지막 쪽으로. 주소는 바꿔 끼움 (trash.js와 같게)
+    if (page.items.length === 0 && page.totalPages > 0 && state.page > page.totalPages) {
+      writeState({ ...state, page: page.totalPages, id: null }, { replace: true });
+      return render();
+    }
     clearNotice();
     items = page.items;
     translationById = new Map(translations.map((item) => [item.postId, item]));

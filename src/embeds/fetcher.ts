@@ -65,7 +65,7 @@ export async function fetchEmbed(url: string, deps: EmbedFetchDeps = {}): Promis
     const page = await withTimeout(fetchFn, url, { headers: { "User-Agent": USER_AGENT, Accept: "text/html,application/xhtml+xml" } }, async (response) => {
       const type = response.headers.get("Content-Type") ?? "";
       if (!response.ok || !/html/i.test(type)) return null;
-      return { url: response.url || url, html: new TextDecoder().decode(await readLimited(response, MAX_HTML_BYTES)) };
+      return { url: response.url || url, html: decodeHtml(await readLimited(response, MAX_HTML_BYTES), type) };
     });
     if (!page) return empty;
     const meta = readPageMeta(page.html, page.url);
@@ -81,6 +81,24 @@ export async function fetchEmbed(url: string, deps: EmbedFetchDeps = {}): Promis
     };
   } catch {
     return empty; // 시간 초과·연결 실패 등 → 단순 카드
+  }
+}
+
+/** <meta charset>을 찾는 앞부분 길이 */
+const CHARSET_SCAN_BYTES = 4096;
+
+/** HTML 바이트 → 글자. 인코딩은 Content-Type 헤더, <meta charset> 순으로 찾고, 없거나 모르는 이름이면 UTF-8 */
+function decodeHtml(bytes: Uint8Array, contentType: string): string {
+  let charset = /charset\s*=\s*["']?([^\s"';]+)/i.exec(contentType)?.[1];
+  if (!charset) {
+    const head = new TextDecoder("latin1").decode(bytes.subarray(0, CHARSET_SCAN_BYTES));
+    charset = /<meta\b[^>]*?\bcharset\s*=\s*["']?([^\s"'/>;]+)/i.exec(head)?.[1];
+    if (charset && /^utf-?16/i.test(charset)) charset = undefined; // meta가 읽혔으면 UTF-16일 수 없음 (HTML 표준도 UTF-8로 봄)
+  }
+  try {
+    return new TextDecoder(charset ?? "utf-8").decode(bytes);
+  } catch {
+    return new TextDecoder().decode(bytes);
   }
 }
 

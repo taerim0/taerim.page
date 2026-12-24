@@ -9,7 +9,7 @@ import { charCount, isAllowedImageUrl, isAllowedTag, LIMITS as POST_LIMITS, norm
  * - 글 표와 따로 저장(칸이 다름). 태그는 글·노트와 같은 tags 표를 같이 씀 → 같은 태그로 이어짐
  * - 초안 없음: 저장하면 공개 대상, visible=false면 숨김. 공개 사이트는 [배포]해야 바뀜
  * - 지우기는 휴지통처럼 deletedAt만 → 되살리기·완전 삭제
- * - 순서는 sortOrder(작을수록 앞). 새 프로젝트는 맨 앞
+ * - 순서는 시작한 달 최신순. 같은 달끼리는 sortOrder(작을수록 앞), 새 프로젝트는 그 달의 맨 앞
  */
 export const PROJECT_STATUSES = ["active", "done", "paused"] as const;
 export type ProjectStatus = (typeof PROJECT_STATUSES)[number];
@@ -145,8 +145,9 @@ export function validateProject(raw: unknown): ProjectInput {
   return input;
 }
 
-/** 보이는 순서: sortOrder 작은 것 먼저, 같으면 id 큰 것 먼저 */
+/** 보이는 순서: 시작한 달 최신 먼저, 같은 달은 sortOrder 작은 것 먼저, 같으면 id 큰 것 먼저 */
 export function byProjectOrder(a: Project, b: Project): number {
+  if (a.startedOn !== b.startedOn) return a.startedOn < b.startedOn ? 1 : -1;
   return a.sortOrder - b.sortOrder || b.id - a.id;
 }
 
@@ -156,7 +157,7 @@ export interface ProjectRepository {
   /** 지우지 않은 것 (deleted=true면 지운 것만, 최근에 지운 순) */
   list(options?: { deleted?: boolean }): Promise<Project[]>;
   get(id: number): Promise<Project | null>;
-  /** 맨 앞에 */
+  /** 같은 달의 맨 앞에 */
   create(input: ProjectInput, at: string): Promise<Project>;
   /** 없거나 지운 것이면 null */
   update(id: number, input: ProjectInput, at: string): Promise<Project | null>;
@@ -282,7 +283,7 @@ export class D1ProjectRepository implements ProjectRepository {
   async list(options: { deleted?: boolean } = {}) {
     const sql = options.deleted
       ? `${SELECT} WHERE p.deleted_at IS NOT NULL ORDER BY p.deleted_at DESC, p.id DESC`
-      : `${SELECT} WHERE p.deleted_at IS NULL ORDER BY p.sort_order, p.id DESC`;
+      : `${SELECT} WHERE p.deleted_at IS NULL ORDER BY p.started_on DESC, p.sort_order, p.id DESC`;
     const { results } = await this.#db.prepare(sql).all<ProjectRow>();
     return results.map(fromRow);
   }
@@ -402,7 +403,7 @@ export class ProjectService {
     return project;
   }
 
-  /** 순서 바꾸기: 지우지 않은 프로젝트 id 전부를 새 순서로. 빠지거나 겹치면 오류 */
+  /** 순서 바꾸기: 지우지 않은 프로젝트 id 전부를 새 순서로. 빠지거나 겹치면 오류. 달이 다른 것끼리는 시작한 달이 먼저라 바뀌지 않음 */
   async reorder(raw: unknown): Promise<Project[]> {
     const ids = typeof raw === "object" && raw !== null && "ids" in raw ? (raw as { ids: unknown }).ids : undefined;
     const current = await this.#repo.list();
@@ -422,7 +423,7 @@ export class ProjectService {
     if (project.deletedAt === null) await this.#repo.setDeleted(id, this.#now().toISOString());
   }
 
-  /** 되살리면 맨 앞으로 */
+  /** 되살리면 같은 달의 맨 앞으로 */
   async restore(id: number): Promise<Project> {
     const project = await this.get(id);
     if (project.deletedAt === null) return project;

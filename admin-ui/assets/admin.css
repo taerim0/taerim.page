@@ -666,6 +666,7 @@ span.tag-caret { cursor: default; }
 .pj-list-row.drop-after { box-shadow: inset 0 -2px 0 var(--accent); }
 .can-order .admin-row.pj-row { padding-left: 4px; }
 .pj-handle { padding: 0 2px 0 12px; color: var(--muted); font-size: .8em; letter-spacing: -2px; cursor: grab; user-select: none; }
+.pj-list-row.is-fixed :is(.pj-handle, .project-moves) { visibility: hidden; }
 .pj-item-thumb { display: block; width: 66px; aspect-ratio: 3 / 1; overflow: hidden; border: 1px solid var(--line); border-radius: 4px; }
 .pj-item-thumb img { display: block; width: 100%; height: 100%; object-fit: cover; }
 .pj-order-help { margin: 0; padding: 8px 20px; border-bottom: 1px solid var(--line-soft); font-size: .82em; }

@@ -3,7 +3,7 @@
  * 프로젝트 목록 (/projects, 설계 18, 23) — 글 목록(list.js, 시안 M-6)과 같은 틀
  * - 위: 상태(전체·진행 중·끝남·쉬는 중 + 개수) · 공개(전체·공개·숨김) · 찾기(이름·소개, "#태그"는 태그로 거름) · [휴지통 n] · [+ 새 프로젝트]
  * - 왼쪽 목록: 줄 순서 = 공개 /projects 카드 순서. 줄마다 작은 3:1 그림 · 이름 / 태그 · 기간, 오른쪽 칸에 상태 · 숨김 · 본문
- * - 순서 바꾸기: 거르지 않았을 때(전체·찾기 없음)만 손잡이로 끌기 + ▲▼ (바로 저장). 거르면 손잡이를 숨기고 안내
+ * - 순서: 시작한 달 최신순. 같은 달끼리만, 거르지 않았을 때(전체·찾기 없음) 손잡이로 끌기 + ▲▼ (바로 저장)
  * - 오른쪽 상세(넓은 화면): 공개 카드 미리보기 + 정보 + [편집] [사이트에서 보기 ↗]. 한 번 누르면 고르기, 두 번·Enter = 편집, ↑↓
  * - [휴지통 n]: 목록이 휴지통 프로젝트로, 상세에 [되살리기] [완전 삭제]
  * - 조건·고른 것은 주소(?status=…&visible=…&q=…&trash=1&id=…)에
@@ -89,6 +89,9 @@ let busy = false;
 /** 거르지 않았는지 (순서 바꾸기는 이때만) @param {ListState} state */
 const unfiltered = (state) => !state.trash && !state.status && !state.visible && !state.q.trim();
 
+/** 순서를 서로 바꿀 수 있는지 (시작한 달이 같을 때만) @param {Project | undefined} a @param {Project | undefined} b */
+const sameMonth = (a, b) => a !== undefined && b !== undefined && a.startedOn === b.startedOn;
+
 /** @param {ListState} state */
 function filtered(state) {
   const { words, tags } = parseSearch(state.q);
@@ -108,8 +111,8 @@ function render() {
   items = filtered(state);
   const canOrder = unfiltered(state) && items.length > 1;
   const help = $("order-help");
-  help.hidden = state.trash || canOrder || items.length < 2;
-  help.textContent = "순서는 거르지 않은 전체 목록에서 바꿔요";
+  help.hidden = state.trash || items.length < 2;
+  help.textContent = canOrder ? "시작한 달이 최근인 것부터 보여요. 순서는 같은 달끼리만 바꿔요" : "순서는 거르지 않은 전체 목록에서 바꿔요";
   summary.textContent = items.length > 0
     ? ""
     : state.trash
@@ -179,9 +182,11 @@ function projectRow(project, index, selected, canOrder, inTrash) {
   );
   const row = el("li", { class: `pj-list-row${project.visible ? "" : " is-hidden"}` });
   if (canOrder) {
-    row.draggable = !busy;
+    const movable = sameMonth(project, items[index - 1]) || sameMonth(project, items[index + 1]);
+    row.draggable = movable && !busy;
+    row.classList.toggle("is-fixed", !movable);
     const move = (/** @type {number} */ step, /** @type {string} */ label) =>
-      el("button", { type: "button", class: "project-move", "aria-label": `${project.title} ${label}`, title: label, disabled: busy || index + step < 0 || index + step >= items.length, onClick: () => void moveTo(index, index + step) }, step < 0 ? "▲" : "▼");
+      el("button", { type: "button", class: "project-move", "aria-label": `${project.title} ${label}`, title: label, disabled: busy || !sameMonth(project, items[index + step]), onClick: () => void moveTo(index, index + step) }, step < 0 ? "▲" : "▼");
     row.append(el("span", { class: "pj-handle", title: "끌어서 순서 바꾸기", "aria-hidden": "true" }, "⋮⋮"), link, el("span", { class: "project-moves" }, move(-1, "앞으로"), move(1, "뒤로")));
     bindDrag(row, index);
   } else row.append(link);
@@ -204,7 +209,7 @@ function bindDrag(row, index) {
     for (const other of list.querySelectorAll("li")) other.classList.remove("is-dragging", "drop-before", "drop-after");
   });
   row.addEventListener("dragover", (event) => {
-    if (dragIndex < 0) return;
+    if (!sameMonth(items[dragIndex], items[index])) return;
     event.preventDefault();
     // offsetY는 마우스 아래 자식 요소 기준이라 줄 기준으로 잰다
     const after = event.clientY - row.getBoundingClientRect().top > row.offsetHeight / 2;
@@ -213,7 +218,7 @@ function bindDrag(row, index) {
   });
   row.addEventListener("dragleave", () => row.classList.remove("drop-before", "drop-after"));
   row.addEventListener("drop", (event) => {
-    if (dragIndex < 0) return;
+    if (!sameMonth(items[dragIndex], items[index])) return;
     event.preventDefault();
     const after = row.classList.contains("drop-after");
     row.classList.remove("drop-before", "drop-after");
@@ -226,7 +231,7 @@ function bindDrag(row, index) {
 
 /** 순서 바꾸기 (▲▼·끌어서 놓기), 바로 저장 @param {number} from @param {number} to */
 async function moveTo(from, to) {
-  if (busy || from === to || to < 0 || to >= projects.length) return;
+  if (busy || from === to || !sameMonth(projects[from], projects[to])) return;
   const ids = projects.map((project) => project.id);
   const [moved] = ids.splice(from, 1);
   ids.splice(to, 0, /** @type {number} */ (moved));
@@ -292,7 +297,7 @@ async function restore(project) {
   try {
     await projectsApi.restore(project.id);
     await reload();
-    notify("되살렸어요 (맨 앞)", "info");
+    notify("되살렸어요 (같은 달의 맨 앞)", "info");
     update({ trash: trash.length > 0, id: project.id });
   } catch (error) {
     notify(error instanceof ApiError ? error.message : "되살리지 못했어요");

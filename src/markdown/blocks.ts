@@ -25,27 +25,13 @@ export function splitBlocks(markdown: string): string[] {
   return scanBlocks(markdown).map((block) => block.text);
 }
 
-/**
- * 글의 offset번째 글자(편집기 커서 위치)가 몇 번째 블록인지. 미리보기를 고친 블록으로 스크롤할 때 쓴다.
- * - 블록 사이 빈 줄에 있으면 **다음** 블록 (거기 쓰는 글이 다음 블록 쪽에 붙으므로)
- * - 마지막 블록 뒤 빈 줄이면 마지막 블록
- * - 블록이 하나도 없으면 -1
- */
-export function blockIndexAt(markdown: string, offset: number): number {
-  const blocks = scanBlocks(markdown);
-  if (blocks.length === 0) return -1;
-  const line = normalizeNewlines(markdown.slice(0, Math.max(0, offset))).split("\n").length - 1;
-  const index = blocks.findIndex((block) => block.lastLine >= line);
-  return index === -1 ? blocks.length - 1 : index;
-}
-
-/** 블록 하나: 글자와, 이 블록의 마지막 줄 번호(0부터) */
+/** 블록 하나: 글자와, 이 블록의 첫 줄 번호(0부터) */
 interface ScannedBlock {
   text: string;
-  lastLine: number;
+  startLine: number;
 }
 
-/** splitBlocks·blockIndexAt 공통: 줄 단위로 훑으며 블록을 나눈다 */
+/** splitBlocks·createBlockPreview 공통: 줄 단위로 훑으며 블록을 나눈다 */
 function scanBlocks(markdown: string): ScannedBlock[] {
   const blocks: ScannedBlock[] = [];
   let current: string[] = [];
@@ -53,9 +39,9 @@ function scanBlocks(markdown: string): ScannedBlock[] {
   let fence: string | null = null;
   let lineNo = -1;
 
-  /** 지금까지 모은 줄을 블록으로. lastLine = 모은 마지막 줄 */
-  const flush = (lastLine: number) => {
-    if (current.length > 0) blocks.push({ text: current.join("\n"), lastLine });
+  /** 지금까지 모은 줄을 블록으로. nextLine = 모은 마지막 줄의 다음 줄 */
+  const flush = (nextLine: number) => {
+    if (current.length > 0) blocks.push({ text: current.join("\n"), startLine: nextLine - current.length });
     current = [];
   };
 
@@ -65,7 +51,7 @@ function scanBlocks(markdown: string): ScannedBlock[] {
       current.push(line);
       if (isFenceClose(line, fence)) {
         fence = null;
-        flush(lineNo);
+        flush(lineNo + 1);
       }
       continue;
     }
@@ -73,16 +59,16 @@ function scanBlocks(markdown: string): ScannedBlock[] {
     const open = FENCE_OPEN.exec(line);
     if (open) {
       // 코드 블록은 앞 문단과 붙어 있어도 따로 떼서, 바로 앞 문단을 고쳐도 코드 블록은 다시 렌더링하지 않게
-      flush(lineNo - 1);
+      flush(lineNo);
       fence = open[1]!;
       current.push(line);
       continue;
     }
 
-    if (BLANK.test(line)) flush(lineNo - 1);
+    if (BLANK.test(line)) flush(lineNo);
     else current.push(line);
   }
-  flush(lineNo);
+  flush(lineNo + 1);
   return blocks;
 }
 
@@ -103,6 +89,8 @@ export interface BlockPreview {
   html: string;
   /** 블록별 결과 (순서대로, 합치면 html). 미리보기에서 블록마다 위치 표시를 달 때 쓴다 */
   parts: string[];
+  /** 블록별 첫 줄 번호 (0부터, parts와 같은 순서). 블록 안의 줄 번호는 블록 처음부터 세므로 여기에 더한다 */
+  starts: number[];
   /** 이번에 새로 렌더링한 블록 수 (나머지는 기억해 둔 결과) */
   rendered: number;
   /** 전체 블록 수 */
@@ -119,8 +107,8 @@ export function createBlockPreview(render: RenderFn): (markdown: string) => Bloc
   return (markdown) => {
     const next = new Map<string, string>();
     let rendered = 0;
-    const blocks = splitBlocks(markdown);
-    const parts = blocks.map((block) => {
+    const blocks = scanBlocks(markdown);
+    const parts = blocks.map(({ text: block }) => {
       let html = next.get(block) ?? cache.get(block);
       if (html === undefined) {
         html = render(block);
@@ -130,6 +118,6 @@ export function createBlockPreview(render: RenderFn): (markdown: string) => Bloc
       return html;
     });
     cache = next;
-    return { html: parts.join(""), parts, rendered, total: blocks.length };
+    return { html: parts.join(""), parts, starts: blocks.map((block) => block.startLine), rendered, total: blocks.length };
   };
 }

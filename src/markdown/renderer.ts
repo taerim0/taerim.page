@@ -11,6 +11,11 @@ export interface RendererOptions {
    * 같은 탭에서 연다. 그 밖의 http(s) 링크는 새 탭에서 연다.
    */
   siteHost?: string;
+  /**
+   * 블록마다 원문의 줄 번호를 data-line(첫 줄, 0부터)·data-line-end(끝 줄 다음)로 남긴다.
+   * 관리자 미리보기가 고친 줄을 찾을 때 쓴다. 공개 사이트 빌드는 쓰지 않는다
+   */
+  sourceLines?: boolean;
 }
 
 const DEFAULT_SITE_HOST = "taerim.page";
@@ -75,7 +80,32 @@ function createMarkdownIt(modules: MarkdownModule[], options: RendererOptions): 
   for (const mod of modules) {
     mod.setup(md);
   }
+  if (options.sourceLines) markSourceLines(md); // 모듈이 출력 방식을 다 정한 뒤에
   return md;
+}
+
+/** 토큰의 속성을 스스로 쓰지 않는 블록들. 결과의 첫 태그에 줄 번호를 직접 넣는다 */
+const CUSTOM_BLOCKS = ["fence", "embed", "math_block", "callout_open"];
+
+/** 블록 토큰의 줄 범위(token.map)를 HTML 속성으로 남긴다 */
+function markSourceLines(md: MarkdownIt): void {
+  md.core.ruler.push("source_lines", (state) => {
+    for (const token of state.tokens) {
+      if (!token.map || token.nesting < 0 || token.type === "inline") continue;
+      token.attrSet("data-line", String(token.map[0]));
+      token.attrSet("data-line-end", String(token.map[1]));
+    }
+  });
+
+  for (const type of CUSTOM_BLOCKS) {
+    const render = md.renderer.rules[type];
+    if (!render) continue;
+    md.renderer.rules[type] = (tokens, idx, opts, env, self) => {
+      const html = render(tokens, idx, opts, env, self);
+      const map = tokens[idx]!.map;
+      return map ? html.replace(/^<[a-z]+/, `$& data-line="${map[0]}" data-line-end="${map[1]}"`) : html;
+    };
+  }
 }
 
 /**

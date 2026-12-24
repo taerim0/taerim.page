@@ -16,7 +16,7 @@ export {
   uploadingPlaceholder,
   WEBP_QUALITY,
 } from "./images/client.ts";
-export { blockIndexAt, createBlockPreview } from "./markdown/blocks.ts";
-export { embedUrls, renderMarkdown, setCodeHighlighter, setEmbedResolver, setMathRenderer } from "./markdown/index.ts";
+export { createBlockPreview } from "./markdown/blocks.ts";
+export { embedUrls, renderMarkdown, renderPreview, setCodeHighlighter, setEmbedResolver, setMathRenderer } from "./markdown/index.ts";
 export { charCount, isAllowedTag, normalizeTag, normalizeTags, TAG_CHARS_MESSAGE } from "./posts/validation.ts";
 export { TagTree } from "./posts/tag-tree.ts";

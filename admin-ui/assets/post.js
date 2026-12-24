@@ -6,6 +6,7 @@
  * - 저장은 **바뀐 칸만** 보낸다. 새 글은 처음 저장할 때 만들고 주소를 /posts/edit/{id}로 바꾼다
  * - 저장 안 한 변경이 있을 때 공개하기·수정본 반영 → 먼저 저장하고 이어서 실행
  * - 미리보기: 입력 중에는 바뀐 블록만, 입력이 멈추면 전체를 한 번 렌더링
+ * - 본문과 미리보기의 스크롤은 따로. 입력하거나 커서를 옮기면 미리보기가 그 줄을 보여 준다 (preview-follow.js)
  * - 글자 수는 서버와 같은 방식(charCount)으로 세고, 제한값은 서버(GET /api/limits)에서 받는다
  * - 설계 16-12: 메인은 제목·본문·미리보기. 대표 이미지·소개글·태그는 [글 정보] 팝업(<dialog>)
  *   팝업의 칸이 곧 편집 화면 값 — 열 때 기억해 두고 [취소]·Esc면 되돌림, [적용]은 닫기만. 저장은 아래 [저장]
@@ -14,9 +15,10 @@
  */
 import { bindCalloutHelp } from "./callout-help.js";
 import { ApiError, getLimits, listTags, postsApi, setTagParent, translationsApi } from "./api.js";
-import { blockIndexAt, charCount, createBlockPreview, isAllowedTag, normalizeTag, normalizeTags, renderMarkdown, TAG_CHARS_MESSAGE, TagTree } from "./lib.js";
+import { charCount, createBlockPreview, isAllowedTag, normalizeTag, normalizeTags, renderPreview, TAG_CHARS_MESSAGE, TagTree } from "./lib.js";
 import { bindCodeCopy, loadEmbedsFor, loadHighlighterFor, loadMathFor } from "./code-blocks.js";
 import { bindIndent } from "./indent.js";
+import { bindPreviewFollow } from "./preview-follow.js";
 import { bindShortcuts } from "./shortcuts.js";
 import { bindImageUpload, uploadImageFile } from "./image-upload.js";
 import { translationBadge } from "./translation-badge.js";
@@ -558,76 +560,59 @@ async function changeParent(tag, parent) {
 
 // ── 미리보기 (B + D) ─────────────────────────────────
 
-let blockPreview = createBlockPreview(renderMarkdown);
+let blockPreview = createBlockPreview(renderPreview);
 /** 입력이 이만큼 멈추면 전체를 한 번 렌더링 (블록 방식의 차이를 바로잡음) */
 const FULL_RENDER_DELAY = 1500;
 let fullRenderTimer = 0;
 let previewFrame = 0;
-/** 마지막으로 본문을 입력한 시각. 입력 때문에 생긴 스크롤은 비율 맞추기에서 뺀다 */
-let lastEditAt = 0;
 
 const isPreviewOpen = () => editor.dataset.preview === "open";
+
+const follow = bindPreviewFollow({
+  textarea: inputs.body,
+  pane: previewPane,
+  preview,
+  // 곧 다시 그릴 거면 그린 뒤에 따라간다 (지금 화면의 줄 번호는 옛것)
+  isReady: () => isPreviewOpen() && previewFrame === 0,
+});
 
 /**
  * 입력 중: 화면을 그리기 직전에 한 번만 바뀐 블록을 렌더링하고, 멈추면 전체 렌더링 예약.
  * 미리보기가 닫혀 있으면 렌더링하지 않는다 (열 때 전체 렌더링)
  */
 function schedulePreview() {
-  lastEditAt = performance.now();
+  follow.start();
   if (!isPreviewOpen()) return;
   if (!previewFrame) {
     previewFrame = requestAnimationFrame(() => {
       previewFrame = 0;
-      // 블록마다 번호 표시(div)를 달아서 고친 블록을 찾는다. div는 여백이 없어 보이는 모양은 그대로
+      // 블록마다 첫 줄 번호(div)를 달아서 고친 줄을 찾는다. div는 여백이 없어 보이는 모양은 그대로
       // 내용은 렌더러가 HTML을 막고 안전하게 만든 결과
-      preview.innerHTML = blockPreview(inputs.body.value)
-        .parts.map((html, index) => `<div data-block="${index}">${html}</div>`)
-        .join("");
-      followEdit();
+      const { parts, starts } = blockPreview(inputs.body.value);
+      preview.innerHTML = parts.map((html, index) => `<div data-start="${starts[index]}">${html}</div>`).join("");
+      follow.update();
     });
   }
   clearTimeout(fullRenderTimer);
   fullRenderTimer = window.setTimeout(renderPreviewNow, FULL_RENDER_DELAY);
 }
 
-/** 전체 렌더링 (= 빌드 결과와 같음). 스크롤 위치는 그대로 둔다 */
+/** 전체 렌더링 (= 빌드 결과와 같음). 커서 줄을 따라가는 중이면 다시 맞추고, 아니면 스크롤 위치는 그대로 */
 function renderPreviewNow() {
   cancelAnimationFrame(previewFrame);
   previewFrame = 0;
   clearTimeout(fullRenderTimer);
   if (!isPreviewOpen()) return;
-  preview.innerHTML = renderMarkdown(inputs.body.value);
+  preview.innerHTML = renderPreview(inputs.body.value);
+  follow.update();
   // 코드 블록이 있으면 색칠기를 (한 번만) 불러와서 다시 그림. 블록 기억도 새로 (기억해 둔 블록은 색이 없으므로)
   const redraw = () => {
-    blockPreview = createBlockPreview(renderMarkdown);
+    blockPreview = createBlockPreview(renderPreview);
     renderPreviewNow();
   };
   loadHighlighterFor(inputs.body.value, redraw);
   loadMathFor(inputs.body.value, redraw); // 수식도 같은 방식 (설계 13-8)
   loadEmbedsFor(inputs.body.value, redraw); // 임베드 카드 정보 (설계 13-9)
-}
-
-/** 편집 따라가기: 커서가 있는 블록이 미리보기 화면 밖이면 가운데로 (보이고 있으면 그대로) */
-function followEdit() {
-  const index = blockIndexAt(inputs.body.value, inputs.body.selectionStart);
-  const target = preview.querySelector(`[data-block="${index}"]`);
-  if (!target) return;
-  const pane = previewPane.getBoundingClientRect();
-  const box = target.getBoundingClientRect();
-  const fullyVisible = box.top >= pane.top && box.bottom <= pane.bottom;
-  // 화면보다 긴 블록(긴 코드 블록 등)은 조금이라도 보이면 그대로 (계속 튀지 않게)
-  const tallAndPartlyVisible = box.height > pane.height && box.bottom > pane.top && box.top < pane.bottom;
-  if (fullyVisible || tallAndPartlyVisible) return;
-  previewPane.scrollTop += box.top - pane.top - (pane.height - box.height) / 2;
-}
-
-/** 비율 맞추기: 입력 없이 본문을 스크롤하면 미리보기도 같은 비율로 (맨 위↔맨 위, 맨 아래↔맨 아래) */
-function syncScroll() {
-  if (!isPreviewOpen() || performance.now() - lastEditAt < 300) return;
-  const body = inputs.body;
-  const max = body.scrollHeight - body.clientHeight;
-  const ratio = max > 0 ? body.scrollTop / max : 0;
-  previewPane.scrollTop = ratio * (previewPane.scrollHeight - previewPane.clientHeight);
 }
 
 // ── 미리보기 사이드바 열고 닫기 ──────────────────────────
@@ -660,7 +645,6 @@ function setPreviewOpen(open, { remember = false } = {}) {
   }
   if (open) {
     renderPreviewNow(); // 닫혀 있는 동안 밀린 내용 반영
-    syncScroll();
   }
 }
 
@@ -884,8 +868,6 @@ async function addTag(text) {
     renderTags();
   }
 }
-
-inputs.body.addEventListener("scroll", syncScroll);
 
 // 이미지 올리기: 붙여넣기·끌어놓기·[이미지] 버튼 → 본문에 ![…](/images/…) (image-upload.js)
 bindIndent(inputs.body); // Tab 들여쓰기 (설계 13-11)

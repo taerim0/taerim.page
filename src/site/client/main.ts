@@ -59,11 +59,13 @@ function start(): void {
     leaveOnLinkClick();
   }
 
-  // 뒤로 가기로 돌아오면(bfcache) 나가던 모습을 풀고 언어 메뉴를 닫음
+  // 뒤로 가기로 돌아오면(bfcache) 나가던 모습을 풀고 언어 메뉴를 닫고, 다른 페이지에서 바꾼 테마를 따라감
   addEventListener("pageshow", (event) => {
     if (!event.persisted) return;
     resetPageMotion();
     closeLanguageMenu();
+    restoreTheme();
+    syncThemeButton();
   });
 }
 

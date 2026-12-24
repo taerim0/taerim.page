@@ -67,9 +67,10 @@ function start(form: HTMLFormElement, input: HTMLInputElement, status: HTMLEleme
     const { total, results, counts } = search(query, index, bodies);
     const loading = bodies === null ? ` ${msg("msgLoading")}` : "";
     status.textContent = (total === 0 ? msg("msgNone") : total > results.length ? msg("msgMore", total) : msg("msgCount", total)) + loading;
-    // 설계 20-4: 결과 줄은 그대로, 종류별 큰 블록(글 → 노트 → 프로젝트 → 활동)으로 묶고 블록마다 개수
+    // 설계 20-4: 결과 줄은 그대로, 종류별 큰 블록(글 → 노트 → 프로젝트 → 활동)으로 묶고 블록마다 개수.
+    // 찾았어도 보여 줄 50개 안에 없는 종류는 블록을 만들지 않음 (제목만 남음)
     list.replaceChildren(
-      ...KINDS.filter((kind) => counts[kind] > 0).map((kind) => {
+      ...KINDS.filter((kind) => results.some((result) => result.item.k === kind)).map((kind) => {
         const section = document.createElement("section");
         section.className = "search-group";
         const head = document.createElement("h2");

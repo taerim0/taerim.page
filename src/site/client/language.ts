@@ -22,7 +22,7 @@ export function goToRememberedLanguage(): boolean {
     const root = document.documentElement;
     const path = rememberedLanguagePath(localStorage.getItem(STORAGE_KEY), root.lang, location.search, (language) => root.getAttribute(`data-path-${language}`));
     if (!path) return false;
-    location.replace(path + location.hash);
+    location.replace(path + location.search + location.hash);
     return true;
   } catch {
     return false;

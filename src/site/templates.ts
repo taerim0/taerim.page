@@ -92,6 +92,8 @@ interface LayoutProps {
   math?: boolean;
   /** 검색 엔진에 "같은 페이지의 다른 언어"로 알릴 언어들 (hreflang). 생략하면 모든 언어. 둘 미만이면 넣지 않음 */
   alternates?: readonly Locale[];
+  /** 언어별 주소가 따로 없는 페이지 (404): 기억한 언어로 옮기지 않고, 언어 메뉴는 그 언어 홈으로 */
+  singleLanguage?: boolean;
   /** <body> class (홈 page-home, 글 page-post, 목록 page-list, 제목 + 카드 한 장 page-plain (설계 16-15), 없으면 page-basic) */
   bodyClass?: string;
   /** 머리 메뉴에서 지금 표시할 칸 (설계 16-1: 초록 밑줄) */
@@ -111,7 +113,7 @@ export function layout(props: LayoutProps): Html {
   const here = localizedPath(locale, props.path);
   const alternates = props.noindex ? [] : (props.alternates ?? LOCALES);
   return html`<!doctype html>
-<html lang="${locale}"${LOCALES.map((l) => html` data-path-${l}="${localizedPath(l, props.path)}"`)}>
+<html lang="${locale}"${props.singleLanguage ? "" : LOCALES.map((l) => html` data-path-${l}="${localizedPath(l, props.path)}"`)}>
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -161,7 +163,7 @@ export function layout(props: LayoutProps): Html {
           <div class="lang-switch" role="group" aria-label="${m.languageLabel}">
             <p class="lang-list-label" aria-hidden="true">Language</p>
             ${LOCALES.map(
-              (l) => html`<a href="${localizedPath(l, props.path)}" hreflang="${l}" lang="${l}" data-set-lang="${l}"${l === locale ? html` aria-current="true"` : ""}>${MESSAGES[l].languageName}</a>`,
+              (l) => html`<a href="${localizedPath(l, props.singleLanguage ? "/" : props.path)}" hreflang="${l}" lang="${l}" data-set-lang="${l}"${l === locale ? html` aria-current="true"` : ""}>${MESSAGES[l].languageName}</a>`,
             )}
           </div>
         </div>
@@ -212,7 +214,7 @@ function footer(site: SiteConfig, locale: Locale): Html {
   return html`<footer class="site-footer">
     <div class="site-footer-inner">
       <p class="footer-links">${links.map((link, i) => (i === 0 ? link : html` · ${link}`))}</p>
-      <p class="copyright">© ${new Date().getFullYear()} ${p?.name ?? site.name}</p>
+      <p class="copyright">© ${formatDate(new Date().toISOString()).slice(0, 4)} ${p?.name ?? site.name}</p>
     </div>
   </footer>`;
 }
@@ -1241,7 +1243,7 @@ export function notFoundPage({ site }: { site: SiteConfig }): Html {
     <p>주소가 바뀌었거나 지워진 글일 수 있어요. <a href="/">글 목록으로</a></p>
     <p lang="en">Page not found. The address may have changed or the post was removed. <a href="${localizedPath("en", "/")}">Back to posts</a></p>
     </div>`;
-  return layout({ site, title: "페이지를 찾을 수 없어요", path: "/404", noindex: true, bodyClass: "page-plain", body });
+  return layout({ site, title: "페이지를 찾을 수 없어요", path: "/404", noindex: true, singleLanguage: true, bodyClass: "page-plain", body });
 }
 
 // ── 도우미 ──────────────────────────────────────────

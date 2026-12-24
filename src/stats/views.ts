@@ -2,7 +2,7 @@
  * 조회수 (설계 2-2, docs/05): Cloudflare Web Analytics가 센 날짜 × 주소별 조회 수를 D1에 쌓는다.
  * - Web Analytics는 최근 7일만 표본 없이 갖고 있고 6개월이 지나면 사라짐 → 매일 최근 며칠을 받아 덮어써서 정확한 값을 계속 쌓는다
  * - 같은 날을 여러 번 받아도 같은 값으로 덮어씀 (멱등)
- * - 글 페이지 숫자 = /posts/n + /en/posts/n 합계
+ * - 글 페이지 숫자 = /posts/n + /en/posts/n 합계. 노트·여행·일상 주소도 같이 셈 (글 id는 종류가 바뀌어도 그대로)
  */
 import type { D1Database } from "../posts/d1.ts";
 
@@ -18,9 +18,9 @@ export interface DailyViews {
   visits: number;
 }
 
-const POST_PATH = /^\/(?:[a-z]{2}\/)?posts\/(\d+)\/?$/;
+const POST_PATH = /^\/(?:[a-z]{2}\/)?(?:posts|notes|travel|daily)\/(\d+)\/?$/;
 
-/** 글 페이지 주소면 글 id. 예) /posts/3 → 3, /en/posts/3/ → 3, /posts → null */
+/** 글 페이지 주소면 글 id. 예) /posts/3 → 3, /en/notes/3/ → 3, /posts → null */
 export function postIdFromPath(path: string): number | null {
   const match = POST_PATH.exec(path);
   return match ? Number(match[1]) : null;

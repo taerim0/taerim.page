@@ -45,6 +45,15 @@ export function flip(choice: ArchiveChoice, name: string): void {
   else choice.off.splice(index, 1);
 }
 
+/**
+ * 이 종류의 줄이 하나도 안 보이면 그 종류와 쪽을 켠 것, 하나라도 보이면 그대로. 받은 것은 바꾸지 않음
+ * @param kinds 주소의 #이 가리키는 줄의 종류 (연도면 그 해 줄들의 종류)
+ */
+export function reveal(choice: ArchiveChoice, kinds: readonly string[]): ArchiveChoice {
+  if (kinds.some((kind) => isShown(choice, kind))) return { off: [...choice.off] };
+  return { off: choice.off.filter((name) => !kinds.some((kind) => name === kind || name === sideOf(kind))) };
+}
+
 // ── 접히고 흐려지는 움직임 ────────────────────────────
 
 /** 움직이는 중인 칸 → 그 애니메이션과 가는 쪽 (보임/숨김) */
@@ -126,6 +135,15 @@ function fold(element: HTMLElement, show: boolean, animate: boolean, onEnd?: () 
 
 // ── 화면 ─────────────────────────────────────────────
 
+/** 주소의 #이 가리키는 줄의 종류. #year-…면 그 해 줄들의 종류, 가리키는 것이 없으면 빈 배열 */
+function kindsAtHash(): string[] {
+  const id = location.hash.slice(1);
+  const target = id ? document.getElementById(id) : null;
+  const row = target?.closest("[data-kind]");
+  const rows = row ? [row] : [...(target?.closest(".archive-year")?.querySelectorAll(".archive-list > li[data-kind]") ?? [])];
+  return rows.map((element) => element.getAttribute("data-kind")!);
+}
+
 export function startArchiveGraph(reducedMotion: boolean): void {
   const graph = document.querySelector("[data-archive-graph]");
   if (!graph) return;
@@ -135,18 +153,21 @@ export function startArchiveGraph(reducedMotion: boolean): void {
   } catch {
     // 저장이 막힌 브라우저: 처음 상태로
   }
+  /** 기억하는 것 (방문자가 누른 것만) */
   const choice = readChoice(saved);
+  /** 이번 화면에 보이는 것: 주소의 #이 가리키는 줄은 꺼 두었어도 켬 */
+  const view = reveal(choice, kindsAtHash());
   /** 몇 번째 고르기인지 (앞서 누른 것의 끝맺음이 나중 것을 건드리지 않게) */
   let turn = 0;
 
   /** 지금 켜진 것대로 화면을 맞춤 */
   const update = (animate: boolean) => {
-    for (const button of graph.querySelectorAll("[data-archive-side]")) button.setAttribute("aria-pressed", String(isOn(choice, button.getAttribute("data-archive-side")!)));
+    for (const button of graph.querySelectorAll("[data-archive-side]")) button.setAttribute("aria-pressed", String(isOn(view, button.getAttribute("data-archive-side")!)));
     for (const button of graph.querySelectorAll("[data-archive-kind]")) {
       const kind = button.getAttribute("data-archive-kind")!;
-      button.setAttribute("aria-pressed", String(isOn(choice, kind)));
+      button.setAttribute("aria-pressed", String(isOn(view, kind)));
       // 쪽이 꺼지면 그 종류 단추는 흐리게 (켬/끔은 따로 기억)
-      button.classList.toggle("is-muted", !isOn(choice, sideOf(kind)));
+      button.classList.toggle("is-muted", !isOn(view, sideOf(kind)));
     }
 
     const empty = document.querySelector<HTMLElement>(".archive-filter-empty");
@@ -159,7 +180,7 @@ export function startArchiveGraph(reducedMotion: boolean): void {
     };
 
     for (const year of document.querySelectorAll<HTMLElement>(".archive-year")) {
-      const rows = [...year.querySelectorAll<HTMLElement>(".archive-list > li[data-kind]")].map((row) => ({ row, show: isShown(choice, row.getAttribute("data-kind")!) }));
+      const rows = [...year.querySelectorAll<HTMLElement>(".archive-list > li[data-kind]")].map((row) => ({ row, show: isShown(view, row.getAttribute("data-kind")!) }));
       const yearLink = document.querySelector<HTMLElement>(`.archive-years a[href='#${year.querySelector("h2")!.id}']`);
       const setRows = () => {
         for (const { row, show } of rows) fold(row, show, false);
@@ -193,7 +214,10 @@ export function startArchiveGraph(reducedMotion: boolean): void {
   graph.addEventListener("click", (event) => {
     const button = (event.target as Element).closest("[data-archive-side],[data-archive-kind]");
     if (!button) return;
-    flip(choice, (button.getAttribute("data-archive-side") || button.getAttribute("data-archive-kind"))!);
+    const name = (button.getAttribute("data-archive-side") || button.getAttribute("data-archive-kind"))!;
+    flip(view, name);
+    // 누른 것만 기억에도 맞춤 (#으로 켠 것은 기억에 넣지 않음)
+    if (isOn(choice, name) !== isOn(view, name)) flip(choice, name);
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(choice));
     } catch {

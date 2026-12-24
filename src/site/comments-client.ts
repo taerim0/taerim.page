@@ -59,9 +59,11 @@ function start(box: HTMLElement): void {
   box.replaceChildren(frame);
 
   let sent = theme();
+  /** giscus가 떴는지. 그 전에 보낸 메시지는 버려지므로 첫 메시지를 받은 뒤부터 보냄 */
+  let ready = false;
   const sendTheme = () => {
     const next = theme();
-    if (next === sent) return;
+    if (!ready || next === sent) return;
     sent = next;
     frame.contentWindow?.postMessage({ giscus: { setConfig: { theme: giscusThemeUrl(canonical, next) } } }, GISCUS_ORIGIN);
   };
@@ -72,6 +74,10 @@ function start(box: HTMLElement): void {
     if (event.origin !== GISCUS_ORIGIN || event.source !== frame.contentWindow) return;
     const data = (event.data as { giscus?: { resizeHeight?: unknown; error?: unknown } } | null)?.giscus;
     if (!data) return;
+    if (!ready) {
+      ready = true;
+      sendTheme();
+    }
     if (typeof data.resizeHeight === "number") frame.style.height = `${data.resizeHeight}px`;
     if (typeof data.error === "string" && /Bad credentials|Invalid state value|State has expired/.test(data.error)) {
       try {

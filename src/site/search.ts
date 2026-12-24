@@ -47,12 +47,40 @@ export const SEARCH_RESULT_LIMIT = 50;
 
 const ENTITIES: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', "#39": "'", apos: "'", nbsp: " " };
 
+/** KaTeX 수식 하나의 시작 */
+const KATEX_OPEN = '<span class="katex">';
+
+/**
+ * KaTeX 수식에는 같은 식이 MathML·TeX 원문(annotation)·화면용 HTML로 겹쳐 들어 있음 → TeX 원문만 남김.
+ * span이 겹겹이라 여닫는 수를 세어 수식의 끝을 찾는다
+ */
+function mathToTex(html: string): string {
+  let result = "";
+  let from = 0;
+  for (let start = html.indexOf(KATEX_OPEN); start !== -1; start = html.indexOf(KATEX_OPEN, from)) {
+    const spans = /<(\/?)span\b[^>]*>/g;
+    spans.lastIndex = start;
+    let end = html.length;
+    let depth = 0;
+    for (let tag = spans.exec(html); tag; tag = spans.exec(html)) {
+      depth += tag[1] ? -1 : 1;
+      if (depth > 0) continue;
+      end = spans.lastIndex;
+      break;
+    }
+    const math = html.slice(start, end);
+    result += html.slice(from, start) + (/<annotation\b[^>]*>([\s\S]*?)<\/annotation>/.exec(math)?.[1] ?? math);
+    from = end;
+  }
+  return result + html.slice(from);
+}
+
 /**
  * 렌더러가 만든 HTML → 순수 글자 (빌드에서 본문 글자 만들 때).
  * 태그를 걷고 문자 참조를 풀고 공백을 하나로. 블록 사이는 띄어 씀 (단어가 붙지 않게)
  */
 export function htmlToText(html: string, limit = SEARCH_BODY_LIMIT): string {
-  const text = html
+  const text = mathToTex(html)
     .replace(/<(script|style)[\s\S]*?<\/\1>/gi, " ")
     // 화면 장식(코드 줄 번호·diff +/-)은 읽는 글자가 아님 (aria-hidden, 안에 태그 없는 것만)
     .replace(/<span[^>]*\baria-hidden="true"[^>]*>[^<]*<\/span>/g, "")

@@ -1,4 +1,4 @@
-import { inlineMathFinder } from "../markdown/math.ts";
+import { hasInnerBlockMark, inlineMathFinder } from "../markdown/math.ts";
 
 /**
  * 코드 블록 보호 (설계 12-8).
@@ -6,8 +6,9 @@ import { inlineMathFinder } from "../markdown/math.ts";
  * → 모델이 코드를 건드릴 수 없고, 보내는 양도 줄어든다.
  *
  * - 여는 줄: (들여쓰기) + ``` 또는 ~~~ 3개 이상 (+ 언어 이름). 닫는 줄: (여는 줄 들여쓰기 + 3칸까지) 같은 글자가 여는 것 이상 + 공백만
+ * - 목록 기호와 같은 줄에서 열어도 된다 (`1. ```bash`). 기호 폭까지가 들여쓰기이고, 그보다 덜 들여쓴 줄이 나오면 목록 항목과 함께 끝난다
  * - 닫히지 않은 블록은 글 끝까지 (Markdown 규칙과 같음)
- * - 자리표 줄은 여는 줄의 들여쓰기를 그대로 둔다 (목록 안 코드 블록의 구조 유지)
+ * - 자리표 줄은 여는 줄의 들여쓰기와 목록 기호를 그대로 둔다 (목록 안 코드 블록의 구조 유지)
  * - 인용(>) 안의 코드 블록은 보호하지 않는다 (그대로 보냄 — 드물고, 안 해도 깨지지는 않음)
  * - 줄바꿈은 \n으로 맞춘다
  */
@@ -19,7 +20,10 @@ export interface ProtectedText {
   blocks: string[];
 }
 
-const OPEN = /^([ \t]*)(`{3,}|~{3,})(.*)$/;
+/** 줄 앞의 들여쓰기 + 목록 기호들 */
+const LIST_PREFIX = "[ \\t]*(?:(?:[-*+]|\\d{1,9}[.)])[ \\t]+)*";
+const LINE_START = new RegExp(`^${LIST_PREFIX}`);
+const OPEN = new RegExp(`^(${LIST_PREFIX})(\`{3,}|~{3,})(.*)$`);
 
 export function placeholder(index: number): string {
   return `[[CODE_${index + 1}]]`;
@@ -32,20 +36,28 @@ export function protectCodeBlocks(markdown: string): ProtectedText {
   for (let i = 0; i < lines.length; i++) {
     const open = OPEN.exec(lines[i]!);
     // ``` 뒤 언어 이름에 `가 있으면 코드 블록이 아님 (Markdown 규칙)
-    if (!open || (open[2]![0] === "`" && open[3]!.includes("`"))) {
+    if (!open || (open[2]![0] === "`" && open[3]!.includes("`")) || !canStartList(open[1]!, out)) {
       out.push(lines[i]!);
       continue;
     }
     const fence = open[2]!;
     const close = new RegExp(`^([ \\t]*)${fence[0] === "`" ? "`" : "~"}{${fence.length},}[ \\t]*$`);
-    const maxIndent = indentWidth(open[1]!) + 3; // 더 들여쓴 ```는 코드의 일부
+    const inList = open[1]!.trim() !== "";
+    const indent = indentWidth(open[1]!);
+    const maxIndent = indent + 3; // 더 들여쓴 ```는 코드의 일부
     const closes = (line: string) => {
       const match = close.exec(line);
       return match !== null && indentWidth(match[1]!) <= maxIndent;
     };
+    /** 목록 항목 밖으로 나간 줄인지 */
+    const leaves = (line: string) => inList && line.trim() !== "" && indentWidth(/^[ \t]*/.exec(line)![0]) < indent;
     let end = i + 1;
-    while (end < lines.length && !closes(lines[end]!)) end++;
-    const last = Math.min(end, lines.length - 1);
+    while (end < lines.length && !leaves(lines[end]!) && !closes(lines[end]!)) end++;
+    let last = Math.min(end, lines.length - 1);
+    if (end < lines.length && leaves(lines[end]!)) {
+      last = end - 1;
+      while (last > i && lines[last]!.trim() === "") last--; // 항목 뒤 빈 줄은 글에 남김
+    }
     out.push(open[1]! + placeholder(blocks.length));
     blocks.push(lines.slice(i, last + 1).join("\n"));
     i = last;
@@ -53,19 +65,36 @@ export function protectCodeBlocks(markdown: string): ProtectedText {
   return { text: out.join("\n"), blocks };
 }
 
-/** 들여쓰기 칸 수 (탭은 4칸 자리까지) */
+/**
+ * prefix의 목록 기호가 정말 목록을 시작하는지: 1이 아닌 번호는 문단 바로 아래 줄에서 목록을 시작하지 못한다 (Markdown 규칙).
+ * 위쪽 줄이 더 안쪽(앞 항목의 글)이면 다음 항목이라 된다
+ */
+function canStartList(prefix: string, before: readonly string[]): boolean {
+  const number = /^[ \t]*(\d+)/.exec(prefix)?.[1];
+  if (number === undefined || Number(number) === 1) return true;
+  const indent = indentWidth(/^[ \t]*/.exec(prefix)![0]);
+  for (let i = before.length - 1; i >= 0; i--) {
+    const line = before[i]!;
+    if (line.trim() === "") return i === before.length - 1;
+    if (/^[ \t]*(?:#{1,6}[ \t]|\[\[CODE_\d+\]\]$)/.test(line)) return true; // 제목·코드 블록 뒤는 문단이 아님
+    if (indentWidth(LINE_START.exec(line)![0]) >= indent + 2) return true;
+  }
+  return before.length === 0;
+}
+
+/** 들여쓰기 칸 수 (탭은 4칸 자리까지, 목록 기호는 글자마다 한 칸) */
 function indentWidth(indent: string): number {
   let width = 0;
   for (const char of indent) width += char === "\t" ? 4 - (width % 4) : 1;
   return width;
 }
 
-/** 자리표마다 [개수, 혼자 한 줄에 있는지] */
+/** 자리표마다 [개수, 혼자 한 줄에 있는지(앞의 목록 기호는 괜찮음)] */
 export function findPlaceholders(text: string, count: number): { index: number; occurrences: number; ownLine: boolean }[] {
   return Array.from({ length: count }, (_, index) => {
     const mark = placeholder(index);
     const occurrences = text.split(mark).length - 1;
-    const ownLine = new RegExp(`^[ \\t]*${escape(mark)}[ \\t]*$`, "m").test(text);
+    const ownLine = new RegExp(`^${LIST_PREFIX}${escape(mark)}[ \\t]*$`, "m").test(text);
     return { index, occurrences, ownLine };
   });
 }
@@ -78,12 +107,12 @@ export function hasUnknownPlaceholder(text: string, count: number): boolean {
   });
 }
 
-/** 자리표 줄을 원래 코드 블록으로 (자리표 검사를 통과한 글에만 쓴다) */
+/** 자리표 줄을 목록 기호까지 통째로 원래 코드 블록으로 (자리표 검사를 통과한 글에만 쓴다) */
 export function restoreCodeBlocks(text: string, blocks: readonly string[]): string {
   let restored = text;
   blocks.forEach((block, index) => {
     // 함수로 넘겨서 코드 안의 $ 같은 글자가 바꾸기 규칙으로 해석되지 않게
-    restored = restored.replace(new RegExp(`^[ \\t]*${escape(placeholder(index))}[ \\t]*$`, "m"), () => block);
+    restored = restored.replace(new RegExp(`^${LIST_PREFIX}${escape(placeholder(index))}[ \\t]*$`, "m"), () => block);
   });
   return restored;
 }
@@ -107,6 +136,9 @@ export function mathPlaceholder(index: number): string {
   return `[[MATH_${index + 1}]]`;
 }
 
+/** 인용·목록 기호나 깊은 들여쓰기 뒤의 한 줄 $$…$$ */
+const NESTED_BLOCK_MATH = /^([ \t]*(?:(?:>|(?:[-*+]|\d{1,9}[.)])(?=[ \t]))[ \t]*)*)(\$\$.+\$\$)([ \t]*)$/;
+
 /**
  * 수식을 [[MATH_n]] 자리표로. 블록($$ 줄)은 한 줄로, 문장 안($…$)은 그 자리에.
  * 인라인 코드(`…`) 안의 $는 건드리지 않는다. 찾는 규칙은 렌더러와 같음(inlineMathFinder)
@@ -120,7 +152,16 @@ export function protectMath(text: string): { text: string; maths: ProtectedMath[
   for (let i = 0; i < lines.length; i++) {
     const open = /^( {0,3})\$\$(.*)$/.exec(lines[i]!);
     if (!open) {
-      out.push(lines[i]!);
+      // 인용·목록 안에서도 렌더러는 블록 수식으로 읽음 → 그 자리에서 보호
+      const nested = NESTED_BLOCK_MATH.exec(lines[i]!);
+      if (nested && !hasInnerBlockMark(nested[2]!.slice(2))) {
+        out.push(nested[1]! + mathPlaceholder(maths.length) + nested[3]!);
+        maths.push({ source: nested[2]!, block: false });
+      } else out.push(lines[i]!);
+      continue;
+    }
+    if (hasInnerBlockMark(open[2]!)) {
+      out.push(lines[i]!); // "$$a$$ 와 같다"는 문장 (렌더러와 같음)
       continue;
     }
     const rest = open[2]!.trimEnd();

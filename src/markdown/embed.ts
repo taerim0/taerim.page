@@ -15,7 +15,7 @@ import type { MarkdownModule } from "./types.ts";
 export const embedModule: MarkdownModule = {
   name: "embed",
   setup(md) {
-    md.block.ruler.before("paragraph", "embed", embedBlock);
+    md.block.ruler.before("paragraph", "embed", embedBlock, { alt: ["paragraph", "blockquote"] });
     md.renderer.rules.embed = (tokens, idx) => {
       const { url, title } = tokens[idx]!.meta as { url: string; title: string | null };
       return renderCard(url, title, resolver?.(url) ?? null, md.utils.escapeHtml);
@@ -35,14 +35,17 @@ export function setEmbedResolver(next: EmbedResolver | null): void {
   resolver = next;
 }
 
-/** 한 줄 임베드: !embed[제목](주소) */
-const EMBED_LINE = /^!embed\[([^\]\n]*)\]\(([^)\s]+)\)\s*$/;
+/** 한 줄 임베드: !embed[제목](주소). 짝이 맞는 괄호 한 겹은 주소의 일부 */
+const EMBED_LINE = /^!embed\[([^\]\n]*)\]\(((?:\([^()\s]*\)|[^)\s])+)\)\s*$/;
+
+/** 줄 앞의 들여쓰기·인용·목록 기호 (렌더러는 그 안에서도 임베드를 읽음) */
+const LINE_PREFIX = /^(?:\s*(?:>|(?:[-*+]|\d{1,9}[.)])(?=\s)))*\s*/;
 
 /** 글에 쓰인 임베드 주소들 (나온 순서대로). 빌드·미리보기·번역 검사가 씀. 코드 블록 안은 부르는 쪽에서 빼 둠 */
 export function embedUrls(markdown: string): string[] {
   const urls: string[] = [];
   for (const line of markdown.split("\n")) {
-    const match = EMBED_LINE.exec(line.replace(/^(?:\s*>)*\s{0,3}/, ""));
+    const match = EMBED_LINE.exec(line.replace(LINE_PREFIX, ""));
     if (match && embedTarget(match[2]!)) urls.push(match[2]!);
   }
   return urls;

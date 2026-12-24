@@ -63,7 +63,7 @@ const BACKSLASH = 0x5c;
 
 /**
  * src[start]의 `$`에서 시작하는 문장 안 수식의 닫는 `$` 위치. 수식이 아니면 -1
- * - `$$`(블록 표시)는 문장 안 수식으로 보지 않음
+ * - `$$`(블록 표시)는 문장 안 수식으로 보지 않음. 단, 붙어 있는 두 수식 `$a$$b$`의 가운데는 블록 표시가 아님
  * - 여는 $ 뒤 공백 ✗, 닫는 $ 앞 공백 ✗, 닫는 $ 뒤 숫자 ✗, 빈 수식 ✗, \$ 는 건너뜀
  */
 export function inlineMathEnd(src: string, start: number): number {
@@ -78,14 +78,18 @@ export function inlineMathFinder(src: string): (start: number) => number {
   /** 이 구간(from부터 to 앞까지)에서 시작하면 닫는 $가 없음 */
   let from = 0;
   let to = 0;
+  /** 찾은 수식들의 닫는 $ 위치 */
+  const ends = new Set<number>();
   return (start) => {
     if (src.charCodeAt(start) !== DOLLAR || src.charCodeAt(start + 1) === DOLLAR) return -1;
+    if (src.charCodeAt(start - 1) === DOLLAR && !isEscaped(src, start - 1) && !ends.has(start - 1)) return -1; // $$의 둘째 $
     const first = src[start + 1];
     if (first === undefined || /\s/.test(first)) return -1;
     // \$로 건너뛴 $는 훑는 순서가 달라서 따로 찾는다
     if (start > from && start < to && !isEscaped(src, start)) return -1;
     const { end, stop } = scanInlineMath(src, start);
     if (end === -1) [from, to] = [start, stop];
+    else ends.add(end);
     return end;
   };
 }
@@ -97,7 +101,7 @@ function isEscaped(src: string, at: number): boolean {
   return slashes % 2 === 1;
 }
 
-/** 닫는 $를 찾아 end로. 없으면 end는 -1, stop은 훑기를 멈춘 곳(문단 끝) */
+/** 닫는 $를 찾아 end로. 없으면 end는 -1, stop은 훑기를 멈춘 곳(문단 끝이나 여는 $$) */
 function scanInlineMath(src: string, start: number): { end: number; stop: number } {
   for (let i = start + 1; i < src.length; i++) {
     const code = src.charCodeAt(i);
@@ -107,10 +111,23 @@ function scanInlineMath(src: string, start: number): { end: number; stop: number
     }
     if (src[i] === "\n" && src[i + 1] === "\n") return { end: -1, stop: i }; // 문단을 넘지 않음
     if (code !== DOLLAR) continue;
+    if (/\s/.test(src[i - 1]!) && src.charCodeAt(i + 1) === DOLLAR) return { end: -1, stop: i }; // 여는 $$를 넘지 않음
     if (/\s/.test(src[i - 1]!) || /[0-9]/.test(src[i + 1] ?? "")) continue; // 닫는 $가 아님 → 계속 찾기
     return { end: i, stop: i };
   }
   return { end: -1, stop: src.length };
+}
+
+/**
+ * 줄 처음의 여는 $$ 뒤 글자(rest)에서, 줄 끝이 아닌 곳에 $$가 또 있는지.
+ * 있으면 "$$a$$ 와 같다" 같은 문장이라 블록 수식이 아님 (번역 보호도 같이 씀)
+ */
+export function hasInnerBlockMark(rest: string): boolean {
+  const text = rest.trimEnd();
+  for (let at = text.indexOf("$$"); at !== -1 && at < text.length - 2; at = text.indexOf("$$", at + 1)) {
+    if (!isEscaped(text, at)) return true;
+  }
+  return false;
 }
 
 /** 글마다 "이 줄들(from 다음부터 to 앞까지)에는 $$로 끝나는 줄이 없음"을 기억 (닫히지 않는 $$가 많아도 다시 훑지 않게) */
@@ -124,6 +141,7 @@ function mathBlock(state: StateBlock, startLine: number, endLine: number, silent
   if (!state.src.startsWith("$$", start)) return false;
 
   const firstLine = state.src.slice(start + 2, max);
+  if (hasInnerBlockMark(firstLine)) return false;
   let content: string;
   let nextLine = startLine;
   const sameLineEnd = firstLine.trimEnd().endsWith("$$") && firstLine.trim().length > 2;

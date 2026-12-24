@@ -53,18 +53,20 @@ export function addHeadingIds(md: MarkdownIt): void {
 
       // heading_open 바로 다음이 제목 내용(inline). 꾸밈(굵게·링크 등)을 뺀 글자만 모은다
       const inline = tokens[i + 1];
-      const text = (inline?.children ?? [])
-        .filter((child) => child.type === "text" || child.type === "code_inline")
-        .map((child) => child.content)
-        .join("");
+      const textOf = (...types: string[]) =>
+        (inline?.children ?? [])
+          .filter((child) => types.includes(child.type))
+          .map((child) => child.content)
+          .join("");
 
-      const base = slugify(text);
+      // 수식은 목차 글자에만 넣는다 (id에 넣으면 이미 공개된 # 주소가 바뀜)
+      const base = slugify(textOf("text", "code_inline"));
       let id = base;
       for (let n = 2; used.has(id); n++) id = `${base}-${n}`;
       used.add(id);
 
       open.attrSet("id", id);
-      env.toc?.push({ level: Number(open.tag.slice(1)), id, text: text.trim() });
+      env.toc?.push({ level: Number(open.tag.slice(1)), id, text: textOf("text", "code_inline", "math_inline").trim() });
     }
   });
 }

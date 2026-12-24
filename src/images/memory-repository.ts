@@ -11,6 +11,13 @@ export class MemoryImageRepository implements ImageRepository {
     return true;
   }
 
+  async touch(name: string, at: string): Promise<boolean> {
+    const info = this.#images.get(name);
+    if (!info) return false;
+    info.createdAt = at;
+    return true;
+  }
+
   async get(name: string): Promise<ImageInfo | null> {
     const info = this.#images.get(name);
     return info ? { ...info } : null;

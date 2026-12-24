@@ -14,6 +14,6 @@ export interface ImageInfo {
   height: number;
   /** 바이트 */
   size: number;
-  /** 처음 올린 시각 (ISO 8601 UTC) */
+  /** 마지막으로 올린 시각 (ISO 8601 UTC). 같은 이미지를 다시 올리면 갱신된다 */
   createdAt: string;
 }

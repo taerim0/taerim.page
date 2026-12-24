@@ -9,6 +9,8 @@ import type { ImageInfo } from "./types.ts";
 export interface ImageRepository {
   /** 추가. 새로 넣었으면 true, 같은 이름이 이미 있어서 아무것도 안 했으면 false */
   add(info: ImageInfo): Promise<boolean>;
+  /** 올린 시각(createdAt)만 바꾼다. 바꿨으면 true, 없는 이름이면 false */
+  touch(name: string, at: string): Promise<boolean>;
   /** 없으면 null */
   get(name: string): Promise<ImageInfo | null>;
   /**

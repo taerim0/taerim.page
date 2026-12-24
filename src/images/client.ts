@@ -1,7 +1,8 @@
 /**
- * 편집 화면(브라우저)에서 이미지를 올릴 때 쓰는 순수 함수들. lib.js로 묶여 나간다.
+ * 관리자 화면(브라우저)에서 이미지를 올리거나 정리할 때 쓰는 함수들. lib.js로 묶여 나간다.
  * 화면 연결·canvas 변환은 admin-ui/assets/image-upload.js가 한다.
  */
+import type { DeleteResult } from "./cleanup.ts";
 import { MAX_IMAGE_BYTES } from "./service.ts";
 
 /** 변환 후 긴 변 최대 (픽셀) */
@@ -74,4 +75,29 @@ export function replacePlaceholder(
   const index = text.indexOf(placeholder);
   if (index === -1) return null;
   return { text: text.slice(0, index) + replacement + text.slice(index + placeholder.length), index };
+}
+
+/** 정리 화면이 한 요청에 지우는 수. 무료 요금제의 요청당 D1 쿼리 50개를 넘지 않게 (이미지 50개 = 쿼리 41개) */
+export const DELETE_PER_REQUEST = 50;
+
+/**
+ * 이미지 지우기를 나눠서 차례로 보내고 결과를 합친다.
+ * 실패하면 멈추고, 그때까지의 결과와 오류를 함께 돌려준다 (이미 지운 것을 화면에 알릴 수 있게). 성공하면 error는 null
+ */
+export async function deleteInBatches(
+  names: readonly string[],
+  send: (names: string[]) => Promise<DeleteResult>,
+): Promise<DeleteResult & { error: unknown }> {
+  const result: DeleteResult & { error: unknown } = { deleted: [], kept: [], error: null };
+  for (let start = 0; start < names.length; start += DELETE_PER_REQUEST) {
+    try {
+      const { deleted, kept } = await send(names.slice(start, start + DELETE_PER_REQUEST));
+      result.deleted.push(...deleted);
+      result.kept.push(...kept);
+    } catch (error) {
+      result.error = error;
+      break;
+    }
+  }
+  return result;
 }

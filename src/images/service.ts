@@ -55,8 +55,14 @@ export class ImageService {
     if (!format) throw new ImageError("unsupported", "WebP나 GIF만 올릴 수 있어요 (파일이 깨졌을 수도 있어요)");
 
     const name = `${await contentHash(bytes)}.${format.extension}`;
+    const createdAt = this.#now().toISOString();
     const existing = await this.#repository.get(name);
-    if (existing) return { image: existing, created: false };
+    // 올린 시각을 갱신해야 정리의 24시간 보호를 다시 받는다. 그새 정리로 행이 지워졌으면(false) 아래에서 새로 올린다
+    if (existing && (await this.#repository.touch(name, createdAt))) {
+      // 정리가 중간에 실패하면 행만 남고 파일은 없을 수 있다
+      if (!(await this.#hasFile(name))) await this.#store.put(name, bytes, format.contentType);
+      return { image: { ...existing, createdAt }, created: false };
+    }
 
     const image: ImageInfo = {
       name,
@@ -65,7 +71,7 @@ export class ImageService {
       width: format.width,
       height: format.height,
       size: bytes.byteLength,
-      createdAt: this.#now().toISOString(),
+      createdAt,
     };
     await this.#store.put(name, bytes, format.contentType);
     // 동시에 같은 이미지를 올린 경우 다른 쪽이 먼저 기록했을 수 있다 → 그쪽 정보를 돌려준다
@@ -77,6 +83,12 @@ export class ImageService {
   async open(name: string): Promise<StoredImage | null> {
     if (!IMAGE_NAME.test(name)) return null;
     return this.#store.get(name);
+  }
+
+  async #hasFile(name: string): Promise<boolean> {
+    const file = await this.#store.get(name);
+    await file?.body.cancel(); // 내용은 안 읽으므로 닫는다
+    return file !== null;
   }
 }
 

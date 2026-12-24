@@ -34,6 +34,11 @@ export class D1ImageRepository implements ImageRepository {
     return result.meta.changes > 0;
   }
 
+  async touch(name: string, at: string): Promise<boolean> {
+    const result = await this.#db.prepare("UPDATE images SET created_at = ? WHERE name = ?").bind(at, name).run();
+    return result.meta.changes > 0;
+  }
+
   async get(name: string): Promise<ImageInfo | null> {
     const row = await this.#db.prepare(`SELECT ${COLUMNS} FROM images WHERE name = ?`).bind(name).first<ImageRow>();
     return row ? toImageInfo(row) : null;

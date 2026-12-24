@@ -1,5 +1,4 @@
 import { ConflictError, NotFoundError, ValidationError } from "./errors.ts";
-import { MAX_PAGE_SIZE } from "./repository.ts";
 import type { PostRepository } from "./repository.ts";
 import { TagTree } from "./tag-tree.ts";
 import { KIND_LABELS, KINDS_OF_SIDE, sideOfKind, SIDE_LABELS, TAG_SIDES } from "./types.ts";
@@ -292,15 +291,7 @@ export class PostService {
 
   /** 휴지통 비우기. 지운 글 수를 돌려준다. */
   async emptyTrash(): Promise<number> {
-    let removed = 0;
-    // 지울 때마다 목록이 줄어들므로 항상 첫 페이지를 다시 읽는다
-    for (;;) {
-      const { items } = await this.#repo.list({ trash: true, pageSize: MAX_PAGE_SIZE });
-      if (items.length === 0) return removed;
-      for (const item of items) {
-        if (await this.#repo.purge(item.id)) removed++;
-      }
-    }
+    return this.#repo.purgeAll();
   }
 
   // ── 내부 도우미 ──────────────────────────────────────

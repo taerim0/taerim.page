@@ -88,10 +88,13 @@ export interface PostRepository {
   restore(id: number, at: string): Promise<Post | null>;
 
   /**
-   * 완전히 지운다(휴지통 비우기). 작업본과 태그 연결도 함께 지운다.
+   * 완전히 지운다. 작업본과 태그 연결도 함께 지운다.
    * 휴지통에 있는 글만 지울 수 있다. 지웠으면 true, 아니면 false
    */
   purge(id: number): Promise<boolean>;
+
+  /** 휴지통에 있는 글을 모두 완전히 지운다(휴지통 비우기). 딸린 것도 purge와 같이 지운다. 지운 글 수를 돌려준다 */
+  purgeAll(): Promise<number>;
 
   /** 작업본. 없으면 null */
   getDraft(postId: number): Promise<PostDraft | null>;

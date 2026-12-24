@@ -7,6 +7,7 @@
  * - 보기(탭)는 주소 ?view=all 에 남김
  */
 import { ApiError, imagesApi } from "./api.js";
+import { deleteInBatches } from "./lib.js";
 import { clearNotice, confirmDialog, el, formatDateTime, notify, setQuery } from "./ui.js";
 
 /** @typedef {import("./api.js").CleanupImage} CleanupImage */
@@ -126,16 +127,23 @@ async function remove() {
   if (!ok) return;
   busy = true;
   refreshActions();
-  try {
-    const result = await imagesApi.deleteUnused([...selected]);
-    selected.clear();
-    notify(result.kept.length > 0 ? `${result.deleted.length}개를 지웠어요. ${result.kept.length}개는 그새 쓰이게 돼서 남겼어요` : `${result.deleted.length}개를 지웠어요`, "info");
-  } catch (error) {
-    notify(error instanceof ApiError ? error.message : "지우지 못했어요");
-  } finally {
-    busy = false;
-    await load();
+  const { deleted, kept, error } = await deleteInBatches([...selected], imagesApi.deleteUnused);
+  // 실패해서 못 지운 것은 고른 채로 둔다 (다시 누르면 이어서 지움)
+  for (const name of [...deleted, ...kept]) selected.delete(name);
+  const gone = new Set(deleted);
+  images = images.filter((image) => !gone.has(image.name));
+  render(); // 목록을 다시 불러오지 못해도 지운 것은 빠져 보이게
+  await load();
+  busy = false;
+  refreshActions();
+  // 다시 불러온 뒤에 알림 (load가 알림 줄을 지우므로)
+  const done = kept.length > 0 ? `${deleted.length}개를 지웠어요. ${kept.length}개는 그새 쓰이게 돼서 남겼어요` : `${deleted.length}개를 지웠어요`;
+  if (error === null) {
+    notify(done, "info");
+    return;
   }
+  const reason = error instanceof ApiError ? error.message : "지우지 못했어요";
+  notify(deleted.length + kept.length > 0 ? `${done}. 나머지는 다 지우지 못했어요: ${reason}` : reason);
 }
 
 // ── 이벤트 ──────────────────────────────────────────

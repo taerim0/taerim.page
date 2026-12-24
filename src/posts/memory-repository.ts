@@ -144,6 +144,12 @@ export class MemoryPostRepository implements PostRepository {
     return true;
   }
 
+  async purgeAll(): Promise<number> {
+    let removed = 0;
+    for (const id of [...this.#posts.keys()]) if (await this.purge(id)) removed++;
+    return removed;
+  }
+
   async getDraft(postId: number): Promise<PostDraft | null> {
     const draft = this.#drafts.get(postId);
     return draft ? structuredClone(draft) : null;

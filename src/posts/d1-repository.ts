@@ -257,6 +257,13 @@ export class D1PostRepository implements PostRepository {
     return result.meta.changes > 0;
   }
 
+  async purgeAll(): Promise<number> {
+    // 글마다 지우면 요청당 쿼리 한도(무료 50개)를 넘을 수 있어서 한 문장으로.
+    // meta.changes에는 CASCADE로 지워진 행도 들어갈 수 있어서 RETURNING으로 글만 센다
+    const { results } = await this.#db.prepare("DELETE FROM posts WHERE deleted_at IS NOT NULL RETURNING id").all<{ id: number }>();
+    return results.length;
+  }
+
   async getDraft(postId: number): Promise<PostDraft | null> {
     const row = await this.#db.prepare("SELECT * FROM post_drafts WHERE post_id = ?").bind(postId).first<DraftRow>();
     return row ? toDraft(row) : null;

@@ -7,6 +7,7 @@
  */
 export {
   altFromFileName,
+  deleteInBatches,
   fitWithin,
   imageMarkdown,
   MAX_IMAGE_SIDE,

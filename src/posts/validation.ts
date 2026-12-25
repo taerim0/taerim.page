@@ -1,5 +1,5 @@
-import { ValidationError } from "./errors.ts";
-import type { FieldIssue } from "./errors.ts";
+import { ValidationError } from "../shared/errors.ts";
+import type { FieldIssue } from "../shared/errors.ts";
 import { POST_KINDS } from "./types.ts";
 import type { PostKind } from "./types.ts";
 import { sortTagNames } from "./tag-order.ts";

@@ -1,6 +1,6 @@
-import type { D1Database } from "../posts/d1.ts";
-import { ValidationError } from "../posts/errors.ts";
-import type { FieldIssue, SettingsField } from "../posts/errors.ts";
+import type { D1Database } from "../shared/d1.ts";
+import { ValidationError } from "../shared/errors.ts";
+import type { FieldIssue, SettingsField } from "../shared/errors.ts";
 import { charCount } from "../posts/validation.ts";
 
 /**

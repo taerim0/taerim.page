@@ -1,6 +1,6 @@
 import { ImageError } from "../images/errors.ts";
-import { ConflictError, NotFoundError, PostError, ValidationError } from "../posts/errors.ts";
-import type { FieldIssue } from "../posts/errors.ts";
+import { ConflictError, NotFoundError, PostError, ValidationError } from "../shared/errors.ts";
+import type { FieldIssue } from "../shared/errors.ts";
 import { TranslationError } from "../translations/llm.ts";
 
 /** API 오류 종류. 응답의 error.code 값 */

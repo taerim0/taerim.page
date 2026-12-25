@@ -6,7 +6,7 @@
  * 최근 24시간 안에 올린 이미지는 지울 수 없음 (편집 화면에 붙여 넣고 아직 저장 안 했을 수 있어서)
  * 임베드 카드 그림(embed-…)은 범위 밖 (이름 규칙이 달라 여기 목록에 안 나옴)
  */
-import type { D1Database } from "../posts/d1.ts";
+import type { D1Database } from "../shared/d1.ts";
 import type { ImageRepository } from "./repository.ts";
 import type { ImageStore } from "./store.ts";
 import type { ImageInfo } from "./types.ts";

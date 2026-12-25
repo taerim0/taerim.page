@@ -1,4 +1,4 @@
-import type { D1Database } from "../posts/d1.ts";
+import type { D1Database } from "../shared/d1.ts";
 import type { EmbedInfo, EmbedKind } from "./types.ts";
 
 /** 임베드 카드 정보 저장소 (D1 embeds, 설계 13-9) */

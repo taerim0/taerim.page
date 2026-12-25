@@ -1,4 +1,4 @@
-import type { D1Database, D1PreparedStatement, D1Value } from "./d1.ts";
+import type { D1Database, D1PreparedStatement, D1Value } from "../shared/d1.ts";
 import { normalizePage, normalizePageSize } from "./repository.ts";
 import type { GetOptions, PostRepository } from "./repository.ts";
 import { compareTagNames, sortTagNames } from "./tag-order.ts";

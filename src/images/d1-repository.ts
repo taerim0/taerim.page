@@ -1,4 +1,4 @@
-import type { D1Database } from "../posts/d1.ts";
+import type { D1Database } from "../shared/d1.ts";
 import type { ImageRepository } from "./repository.ts";
 import type { ImageContentType, ImageInfo } from "./types.ts";
 

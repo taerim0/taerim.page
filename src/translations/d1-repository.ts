@@ -1,4 +1,4 @@
-import type { D1Database } from "../posts/d1.ts";
+import type { D1Database } from "../shared/d1.ts";
 import type { TranslationRepository } from "./repository.ts";
 import type { PublishedTranslation, TranslationDraft, TranslationLang, TranslationSummary } from "./types.ts";
 

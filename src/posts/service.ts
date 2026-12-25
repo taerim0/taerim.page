@@ -1,4 +1,4 @@
-import { ConflictError, NotFoundError, ValidationError } from "./errors.ts";
+import { ConflictError, NotFoundError, ValidationError } from "../shared/errors.ts";
 import type { PostRepository } from "./repository.ts";
 import { TagTree } from "./tag-tree.ts";
 import { KIND_LABELS, KINDS_OF_SIDE, sideOfKind, SIDE_LABELS, TAG_SIDES } from "./types.ts";

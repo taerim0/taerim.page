@@ -1,6 +1,6 @@
-import type { D1Database } from "../posts/d1.ts";
-import { NotFoundError, ValidationError } from "../posts/errors.ts";
-import type { FieldIssue, ProjectField } from "../posts/errors.ts";
+import type { D1Database } from "../shared/d1.ts";
+import { NotFoundError, ValidationError } from "../shared/errors.ts";
+import type { FieldIssue, ProjectField } from "../shared/errors.ts";
 import { sortTagNames } from "../posts/tag-order.ts";
 import { charCount, isAllowedImageUrl, isAllowedTag, LIMITS as POST_LIMITS, normalizeTags, TAG_CHARS_MESSAGE } from "../posts/validation.ts";
 

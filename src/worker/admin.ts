@@ -21,7 +21,7 @@ import type { R2Bucket } from "../images/r2.ts";
 import { ImageService } from "../images/service.ts";
 import { R2ImageStore } from "../images/store.ts";
 import { renderMarkdown } from "../markdown/index.ts";
-import type { D1Database } from "../posts/d1.ts";
+import type { D1Database } from "../shared/d1.ts";
 import { D1PostRepository } from "../posts/d1-repository.ts";
 import { PostService } from "../posts/service.ts";
 import { D1EmbedRepository } from "../embeds/repository.ts";

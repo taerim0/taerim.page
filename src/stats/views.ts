@@ -4,7 +4,7 @@
  * - 같은 날을 여러 번 받아도 같은 값으로 덮어씀 (멱등)
  * - 글 페이지 숫자 = /posts/n + /en/posts/n 합계. 노트·여행·일상 주소도 같이 셈 (글 id는 종류가 바뀌어도 그대로)
  */
-import type { D1Database } from "../posts/d1.ts";
+import type { D1Database } from "../shared/d1.ts";
 
 /** 하루·주소 하나의 조회 */
 export interface DailyViews {

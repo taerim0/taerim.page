@@ -14,8 +14,8 @@
  */
 import { readFile } from "node:fs/promises";
 import { getPlatformProxy } from "wrangler";
-import type { D1Database } from "../src/posts/d1.ts";
-import { createD1Http } from "../src/posts/d1-http.ts";
+import type { D1Database } from "../src/shared/d1.ts";
+import { createD1Http } from "../src/shared/d1-http.ts";
 import { CLOUDFLARE_GRAPHQL, D1ViewsRepository, parseRumResponse, RUM_QUERY, recentRange } from "../src/stats/views.ts";
 import { SITE_CONFIG } from "../src/site/config.ts";
 

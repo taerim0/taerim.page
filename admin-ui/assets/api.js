@@ -25,7 +25,7 @@
 /** @typedef {import("../../src/posts/service.ts").PostForEdit} PostForEdit */
 /** @typedef {import("../../src/posts/service.ts").SaveResult} SaveResult */
 /** @typedef {import("../../src/admin/http-errors.ts").ErrorBody} ErrorBody */
-/** @typedef {import("../../src/posts/errors.ts").FieldIssue} FieldIssue */
+/** @typedef {import("../../src/shared/errors.ts").FieldIssue} FieldIssue */
 /** @typedef {import("../../src/admin/deploy.ts").DeployRun} DeployRun */
 /** @typedef {import("../../src/images/types.ts").ImageInfo} ImageInfo */
 /** @typedef {import("../../src/images/cleanup.ts").CleanupImage} CleanupImage */

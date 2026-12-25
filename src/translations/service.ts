@@ -1,5 +1,5 @@
-import { ConflictError, NotFoundError, ValidationError } from "../posts/errors.ts";
-import type { FieldIssue } from "../posts/errors.ts";
+import { ConflictError, NotFoundError, ValidationError } from "../shared/errors.ts";
+import type { FieldIssue } from "../shared/errors.ts";
 import type { PostRepository } from "../posts/repository.ts";
 import type { Post } from "../posts/types.ts";
 import { charCount } from "../posts/validation.ts";

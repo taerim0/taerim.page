@@ -42,17 +42,17 @@ import { bindPreviewFollow } from "./preview-follow.js";
 import { bindShortcuts } from "./shortcuts.js";
 import { bindImageUpload, uploadImageFile, waitForUploads } from "./image-upload.js";
 import { createSeriesBox } from "./series-box.js";
-import { askStale, compareFields } from "./stale.js";
+import { resolveStale, sendFresh, stopIfStale } from "./stale.js";
 import { translationBadge } from "./translation-badge.js";
 import { clearNotice, confirmDialog, confirmTwice, el, flash, formatDateTime, notify } from "./ui.js";
-import { bindUnsaved, dropUploadMarks } from "./unsaved.js";
+import { bindUnsaved } from "./unsaved.js";
 
 /** @typedef {import("./api.js").Post} Post */
 /** @typedef {import("./api.js").PostDraft} PostDraft */
 /** @typedef {import("./api.js").PostInput} PostInput */
 /** @typedef {import("./api.js").PostPatch} PostPatch */
 /** @typedef {import("./api.js").Limits} Limits */
-/** @typedef {import("./unsaved.js").Unsaved<Values>} Unsaved */
+/** @typedef {import("./stale.js").CaughtUp} CaughtUp */
 
 /** 고칠 수 있는 칸 이름 (서버의 칸별 오류 field와 같은 이름) */
 /** @typedef {"title" | "body" | "summary" | "thumbnail" | "tags"} Field */
@@ -74,7 +74,6 @@ import { bindUnsaved, dropUploadMarks } from "./unsaved.js";
 
 const FIELDS = /** @type {const} */ (["title", "body", "summary", "thumbnail", "tags"]);
 const FIELD_LABELS = { title: "제목", body: "본문", summary: "소개글", thumbnail: "대표 이미지", tags: "태그" };
-const fieldNames = (/** @type {readonly Field[]} */ fields) => fields.map((field) => FIELD_LABELS[field]).join(", ");
 
 // ── 화면 요소 ────────────────────────────────────────
 
@@ -312,47 +311,19 @@ function setFromServer(post, draft, { overwriteInputs, sent, only }) {
 
 // ── 임시 보관 (설계 33) ───────────────────────────────
 
-/** 지금 서버 내용 위에, 보관할 때 고쳤던 칸만 얹은 값. 그 사이 다른 곳에서 바꾼 칸은 살린다 @param {Unsaved} item @returns {Values} */
-function restoredValues(item) {
-  const next = { ...saved, tags: [...saved.tags] };
-  for (const field of FIELDS) {
-    if (sameField(item.values, item.saved, field)) continue;
-    if (field === "tags") next.tags = [...item.values.tags];
-    else next[field] = field === "body" ? dropUploadMarks(item.values.body) : item.values[field];
-  }
-  return next;
-}
-
-/** @type {ReturnType<typeof bindUnsaved<Values>>} */
 const unsaved = bindUnsaved({
-  elements: {
-    bar: $("unsaved"),
-    text: $("unsaved-text"),
-    restore: /** @type {HTMLButtonElement} */ ($("unsaved-restore")),
-    discard: /** @type {HTMLButtonElement} */ ($("unsaved-discard")),
-  },
-  isDirty,
+  fields: FIELDS,
+  same: sameField,
   snapshot: () => ({ target: postId === null ? "post:new" : `post:${postId}`, values: currentValues(), saved, base: savedAt, kind }),
-  isUseful: (item) => {
-    const next = restoredValues(item);
-    return FIELDS.some((field) => !sameField(next, saved, field));
-  },
-  label: (item) => {
-    if (item.replaced) return "겹쳐서 남겨 둔 글이 있어요";
-    return postId === null && item.values.title ? `저장 안 한 새 글이 있어요 · ${item.values.title}` : "저장 안 한 글이 있어요";
-  },
-  restore: (item) => {
-    let next = restoredValues(item);
-    // 그 사이 다른 곳에서 같은 칸을 고쳤으면 보관할 때의 상태로 돌아간다 → 저장할 때 겹친 것을 알아보고 묻는다
-    const { both } = compareFields(FIELDS, sameField, { opened: item.saved, mine: item.values, theirs: saved });
-    if (both.length > 0 && item.base !== null) {
-      next = { ...item.values, body: dropUploadMarks(item.values.body) };
+  label: (item) => (postId === null && item.values.title ? `저장 안 한 새 글이 있어요 · ${item.values.title}` : "저장 안 한 글이 있어요"),
+  restore: (values, item, rewind) => {
+    if (rewind) {
       saved = item.saved;
       savedAt = item.base;
     }
     for (const field of FIELDS) {
-      if (field === "tags") tags = [...next.tags];
-      else inputs[field].value = next[field];
+      if (field === "tags") tags = [...values.tags];
+      else inputs[field].value = values[field];
     }
     if (postId === null) {
       kind = asKind(item.kind);
@@ -784,62 +755,29 @@ async function run(task) {
   }
 }
 
-/** @param {unknown} error */
-const isStale = (error) => error instanceof ApiError && error.code === "stale";
-
-/**
- * 다른 곳에서 먼저 저장했을 때: 서버의 글을 다시 읽고 칸마다 비교해서 편집기에 합친다. 저장은 하지 않는다.
- * 같은 칸을 둘 다 고쳤으면 묻고, 고르지 않은 쪽은 임시 보관에 남긴다
- * @param {number} id
- * @returns {Promise<{ keep: boolean, asked: boolean, taken: Field[] }>} keep: 지금 글로 이어 가도 되는지, asked: 물어봤는지, taken: 서버에서 가져온 칸
- */
+/** 다른 곳에서 먼저 저장했을 때: 서버의 글을 다시 읽어 편집기에 합친다. 저장은 하지 않는다 @param {number} id @returns {Promise<CaughtUp>} */
 async function catchUp(id) {
   const { post, draft } = await postsApi.get(id);
   const source = draft ?? post;
-  const theirs = toValues(source);
-  const mine = currentValues();
-  const { theirs: taken, both } = compareFields(FIELDS, sameField, { opened: saved, mine, theirs });
-  let overwriteInputs = false;
-  if (both.length > 0) {
-    const choice = await askStale({
-      fields: fieldNames(both),
-      savedAt: source.updatedAt,
-      theirLength: charCount(theirs.body),
-      myLength: charCount(mine.body),
-      href: `/posts/edit/${id}`,
-    });
-    if (choice === null) {
-      clearNotice(); // 앞서 뜬 "저장했어요"가 남아 있으면 저장된 줄 알 수 있어서
-      return { keep: false, asked: true, taken: [] };
-    }
-    // 고르지 않은 쪽을 남기지 못하면 덮지 않는다 (알림은 stash가)
-    if (!unsaved.stash(choice === "mine" ? { values: theirs } : {})) return { keep: false, asked: true, taken: [] };
-    overwriteInputs = choice === "theirs";
-  }
+  const result = await resolveStale({
+    labels: FIELD_LABELS,
+    same: sameField,
+    values: { opened: saved, mine: currentValues(), theirs: toValues(source) },
+    savedAt: source.updatedAt,
+    href: `/posts/edit/${id}`,
+    stash: unsaved.stash,
+  });
+  if (!result) return null;
   kind = asKind(post.kind);
-  setFromServer(post, draft, { overwriteInputs, only: taken });
+  setFromServer(post, draft, { overwriteInputs: result.use === "theirs", only: result.taken });
   useTagNodes(allTagNodes);
   renderKind();
   renderTags();
   renderPreviewNow();
-  if (!overwriteInputs) return { keep: true, asked: both.length > 0, taken };
+  if (result.use === "mine") return { asked: result.asked, taken: result.takenNames };
   void unsaved.offer();
   notify("저장된 글을 열었어요. 쓰던 글은 위 줄에서 다시 열 수 있어요", "info");
-  return { keep: false, asked: true, taken: [] };
-}
-
-/** 공개·반영·버리기가 stale이면: 바뀐 내용을 보여 주기만 하고 멈춘다 (못 본 내용을 공개하거나 지우지 않게) @param {number} id @param {() => Promise<void>} task */
-async function runFresh(id, task) {
-  await run(async () => {
-    try {
-      await task();
-    } catch (error) {
-      if (!isStale(error)) throw error;
-      const { keep, asked, taken } = await catchUp(id);
-      if (keep && asked) notify("쓰던 글을 그대로 뒀어요. 저장한 뒤 다시 눌러 주세요", "info");
-      else if (keep) notify(`다른 곳에서 바뀐 ${taken.length > 0 ? `내용을 불러왔어요 (${fieldNames(taken)})` : "상태를 불러왔어요"}. 확인한 뒤 다시 눌러 주세요`, "info");
-    }
-  });
+  return null;
 }
 
 /**
@@ -852,7 +790,7 @@ async function save({ quiet = false } = {}) {
   if (postId !== null && !isDirty()) return true;
   const isNew = postId === null;
   /** 다른 곳에서 가져온 칸 */
-  let taken = /** @type {Field[]} */ ([]);
+  let taken = "";
   let stopped = false;
 
   const ok = await run(async () => {
@@ -866,23 +804,15 @@ async function save({ quiet = false } = {}) {
       history.replaceState(null, "", `/posts/edit/${post.id}`);
       setFromServer(post, null, { overwriteInputs: false, sent });
     } else {
-      try {
-        await sendChanges(postId);
-      } catch (error) {
-        if (!isStale(error)) throw error;
-        const result = await catchUp(postId);
-        stopped = !result.keep;
-        if (stopped) return;
-        taken = result.taken;
-        // 합쳐 보니 서버와 같으면 보낼 것이 없음 (저장은 됐는데 응답만 끊긴 경우 등)
-        if (isDirty()) await sendChanges(postId);
-        void unsaved.offer();
-      }
+      const id = postId;
+      ({ stopped, taken } = await sendFresh({ send: () => sendChanges(id), catchUp: () => catchUp(id), isDirty }));
+      if (stopped) return;
+      void unsaved.offer();
     }
-    if (taken.length > 0) notify(`다른 곳에서 바꾼 ${fieldNames(taken)}도 함께 저장했어요${quiet ? ". 확인한 뒤 다시 눌러 주세요" : ""}`, "info");
+    if (taken) notify(`다른 곳에서 바꾼 ${taken}도 함께 저장했어요${quiet ? ". 확인한 뒤 다시 눌러 주세요" : ""}`, "info");
     else if (!quiet) notify("저장했어요", "info");
   });
-  if (!ok || stopped || (quiet && taken.length > 0)) return false;
+  if (!ok || stopped || (quiet && taken)) return false;
   if (!isNew || postId === null) return true;
   // 새 글에서 골라 둔 시리즈. 못 넣었으면 알리고, 이어서 공개하는 것도 멈춤
   const problem = await seriesBox.attach(postId);
@@ -909,22 +839,24 @@ async function sendChanges(id) {
 async function publish() {
   if (!(await save({ quiet: true })) || postId === null) return;
   const id = postId;
-  await runFresh(id, async () => {
+  const task = async () => {
     const post = await postsApi.publish(id, savedAt);
     setFromServer(post, null, { overwriteInputs: false, sent: saved });
     notify("공개했어요. 배포하면 공개 사이트에 나가요", "info");
-  });
+  };
+  await run(() => stopIfStale(task, () => catchUp(id)));
 }
 
 /** 수정본 반영: 저장 안 한 변경이 있으면 먼저 저장(→ 작업본) 후 반영 */
 async function applyEdits() {
   if (!(await save({ quiet: true })) || postId === null) return;
   const id = postId;
-  await runFresh(id, async () => {
+  const task = async () => {
     const post = await postsApi.applyEdits(id, savedAt);
     setFromServer(post, null, { overwriteInputs: false, sent: saved });
     notify("수정본을 반영했어요", "info");
-  });
+  };
+  await run(() => stopIfStale(task, () => catchUp(id)));
 }
 
 async function unpublish() {
@@ -943,12 +875,13 @@ async function discardEdits() {
   if (postId === null || !publishedPost) return;
   const id = postId;
   const post = publishedPost;
-  await runFresh(id, async () => {
+  const task = async () => {
     await postsApi.discardEdits(id, savedAt);
     setFromServer(post, null, { overwriteInputs: true });
     renderPreviewNow();
     notify("수정본을 버렸어요", "info");
-  });
+  };
+  await run(() => stopIfStale(task, () => catchUp(id)));
 }
 
 async function moveToTrash() {

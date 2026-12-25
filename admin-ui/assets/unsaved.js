@@ -8,6 +8,7 @@
  * - 다시 열면 남은 것을 한 줄로 알리고, 고르기 전에는 편집기를 건드리지 않는다
  * - 다른 창이 지금 쓰고 있는 것은 Web Locks로 알아보고 묻지 않는다
  */
+import { compareFields } from "./stale.js";
 import { confirmTwice, formatDateTime, notify } from "./ui.js";
 
 /**
@@ -104,17 +105,54 @@ export function dropUploadMarks(body) {
 }
 
 /**
- * 편집 화면에 붙이기
- * @template V
- * @param {object} options
- * @param {{ bar: HTMLElement, text: HTMLElement, restore: HTMLButtonElement, discard: HTMLButtonElement }} options.elements 알림 줄
- * @param {() => boolean} options.isDirty 저장 안 한 변경이 있는지
- * @param {() => Omit<Unsaved<V>, "at">} options.snapshot 지금 보관할 내용
- * @param {(item: Unsaved<V>) => boolean} options.isUseful 되살리면 지금 서버 내용과 달라지는지
- * @param {(item: Unsaved<V>) => string} options.label 알림 줄 문구 (시각은 뒤에 붙임)
- * @param {(item: Unsaved<V>) => void} options.restore 편집기에 넣기
+ * 보관한 것을 지금 서버 내용 위에 얹는다: 고쳤던 칸만 얹어서, 그 사이 다른 곳에서 바꾼 칸은 살린다.
+ * 같은 칸이 바뀌었으면 보관할 때의 상태로 돌아간다(rewind) → 그때의 수정 시각으로 저장하게 되어, 저장할 때 겹친 것을 알아보고 묻는다
+ * @template {string} F
+ * @template {{ body: string }} V
+ * @param {readonly F[]} fields
+ * @param {(a: V, b: V, field: F) => boolean} same
+ * @param {Unsaved<V>} item
+ * @param {V} server
+ * @returns {{ values: V, rewind: boolean }}
  */
-export function bindUnsaved({ elements, isDirty, snapshot, isUseful, label, restore }) {
+export function replay(fields, same, item, server) {
+  const mine = { ...item.values, body: dropUploadMarks(item.values.body) };
+  const { both } = compareFields(fields, same, { opened: item.saved, mine, theirs: server });
+  if (both.length > 0 && item.base !== null) return { values: mine, rewind: true };
+  const changed = fields.filter((field) => !same(mine, item.saved, field));
+  const pick = Object.fromEntries(changed.map((field) => [field, /** @type {Record<string, unknown>} */ (mine)[field]]));
+  return { values: { ...server, ...pick }, rewind: false };
+}
+
+/** 알림 줄 (편집 화면 세 곳의 HTML이 같은 id를 씀) */
+function findBar() {
+  const $ = (/** @type {string} */ id) => /** @type {any} */ (document.getElementById(id));
+  return { bar: /** @type {HTMLElement} */ ($("unsaved")), text: /** @type {HTMLElement} */ ($("unsaved-text")), restore: /** @type {HTMLButtonElement} */ ($("unsaved-restore")), discard: /** @type {HTMLButtonElement} */ ($("unsaved-discard")) };
+}
+
+/**
+ * 편집 화면에 붙이기
+ * @template {string} F
+ * @template {{ body: string }} V
+ * @param {object} options
+ * @param {readonly F[]} options.fields
+ * @param {(a: V, b: V, field: F) => boolean} options.same
+ * @param {() => Omit<Unsaved<V>, "at">} options.snapshot 지금 보관할 내용
+ * @param {(item: Unsaved<V>) => string} [options.label] 알림 줄 문구 (시각은 뒤에 붙임)
+ * @param {(values: V, item: Unsaved<V>, rewind: boolean) => void} options.restore 편집기에 넣기. rewind면 저장된 값과 수정 시각도 item의 것으로 (replay 설명)
+ * @param {ReturnType<typeof findBar>} [options.elements]
+ */
+export function bindUnsaved({ fields, same, snapshot, label = () => "저장 안 한 글이 있어요", restore, elements = findBar() }) {
+  const isDirty = () => {
+    const { values, saved } = snapshot();
+    return fields.some((field) => !same(values, saved, field));
+  };
+  /** 되살리면 지금 서버 내용과 달라지는지 @param {Unsaved<V>} item */
+  const isUseful = (item) => {
+    const server = snapshot().saved;
+    const { values } = replay(fields, same, item, server);
+    return fields.some((field) => !same(values, server, field));
+  };
   /** @type {ReturnType<typeof createUnsavedStore<V>>} */
   const store = createUnsavedStore(openStorage());
   const ownKey = PREFIX + crypto.randomUUID();
@@ -181,7 +219,7 @@ export function bindUnsaved({ elements, isDirty, snapshot, isUseful, label, rest
         continue;
       }
       offered = key;
-      elements.text.textContent = `${label(item)} · ${formatDateTime(new Date(item.at).toISOString())}`;
+      elements.text.textContent = `${item.replaced ? "겹쳐서 남겨 둔 글이 있어요" : label(item)} · ${formatDateTime(new Date(item.at).toISOString())}`;
       break;
     }
     elements.bar.hidden = offered === null;
@@ -209,7 +247,8 @@ export function bindUnsaved({ elements, isDirty, snapshot, isUseful, label, rest
     // 그 사이에 쓴 것이 있으면 자리를 맞바꿔서 그것도 남긴다. 못 남기면 덮지 않는다
     const swapped = isDirty();
     if (swapped && !keep(key)) return;
-    restore(item);
+    const { values, rewind } = replay(fields, same, item, snapshot().saved);
+    restore(values, item, rewind);
     // 이 창의 것으로 보관한 뒤에 지운다
     if (keep(ownKey) && !swapped) store.remove(key);
     void offer();
@@ -233,9 +272,9 @@ export function bindUnsaved({ elements, isDirty, snapshot, isUseful, label, rest
     },
     /**
      * 겹쳤을 때 고르지 않은 쪽을 남긴다. 알림 줄에는 offer()를 불러야 뜬다
-     * @param {Partial<Unsaved<V>>} [part] 생략하면 지금 편집기 내용 @returns {boolean} 남겼으면 true
+     * @param {{ values: V }} [part] 생략하면 지금 편집기 내용 @returns {boolean} 남겼으면 true
      */
-    stash: (part = {}) => keep(PREFIX + crypto.randomUUID(), { ...snapshot(), ...part, replaced: true }),
+    stash: (part) => keep(PREFIX + crypto.randomUUID(), { ...snapshot(), ...part, replaced: true }),
     offer,
     /** 이 창에서 쓰던 것을 버림 (휴지통으로 보낼 때) */
     forget() {

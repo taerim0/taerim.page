@@ -10,8 +10,10 @@
  */
 import type { RenderFn } from "./types.ts";
 
-/** 코드 블록 여는 줄: 앞 공백 3칸까지 + ``` 또는 ~~~ (3개 이상) */
-const FENCE_OPEN = /^ {0,3}(`{3,}|~{3,})/;
+/** 코드 블록 여는 줄: 앞 공백 3칸까지 + ``` 또는 ~~~ (3개 이상). ``` 뒤에 `가 또 있으면 문장 안 코드 */
+const FENCE_OPEN = /^ {0,3}(`{3,}(?!.*`)|~{3,})/;
+/** 목록 기호와 같은 줄에서 여는 코드 블록 (`1. ```bash`) */
+const LIST_FENCE_OPEN = /^([ \t]*(?:(?:[-*+]|\d{1,9}[.)])[ \t]+)+)(`{3,}(?!.*`)|~{3,})/;
 const BLANK = /^[ \t]*$/;
 
 /**
@@ -20,6 +22,7 @@ const BLANK = /^[ \t]*$/;
  * - 코드 블록(``` · ~~~)은 안에 빈 줄이 있어도 통째로 한 블록
  * - 닫는 기호는 여는 기호와 같은 문자이고 길이가 같거나 길어야 한다 (Markdown 규칙과 같게)
  * - 닫지 않은 코드 블록은 글 끝까지 한 블록 (Markdown 규칙과 같게)
+ * - 목록 기호와 같은 줄에서 연 코드 블록은 목록에서 떼지 않는다. 기호 폭보다 덜 들여쓴 줄이 나오면 항목과 함께 끝난다
  */
 export function splitBlocks(markdown: string): string[] {
   return scanBlocks(markdown).map((block) => block.text);
@@ -37,6 +40,8 @@ function scanBlocks(markdown: string): ScannedBlock[] {
   let current: string[] = [];
   /** 열려 있는 코드 블록의 기호 (예: "```"). 없으면 null */
   let fence: string | null = null;
+  /** 열려 있는 코드 블록이 목록 기호와 같은 줄에서 열렸으면 그 기호까지의 폭, 아니면 0 */
+  let listIndent = 0;
   let lineNo = -1;
 
   /** 지금까지 모은 줄을 블록으로. nextLine = 모은 마지막 줄의 다음 줄 */
@@ -47,12 +52,22 @@ function scanBlocks(markdown: string): ScannedBlock[] {
 
   for (const line of normalizeNewlines(markdown).split("\n")) {
     lineNo++;
+    // 목록 항목 밖으로 나간 줄: 코드 블록도 끝난 것이라 아래에서 보통 줄로 읽는다
+    if (fence !== null && !BLANK.test(line) && indentWidth(line) < listIndent) fence = null;
     if (fence !== null) {
       current.push(line);
-      if (isFenceClose(line, fence)) {
+      if (isFenceClose(line, fence, listIndent)) {
         fence = null;
-        flush(lineNo + 1);
+        if (listIndent === 0) flush(lineNo + 1);
       }
+      continue;
+    }
+
+    const inList = LIST_FENCE_OPEN.exec(line);
+    if (inList) {
+      fence = inList[2]!;
+      listIndent = columns(inList[1]!);
+      current.push(line);
       continue;
     }
 
@@ -61,6 +76,7 @@ function scanBlocks(markdown: string): ScannedBlock[] {
       // 코드 블록은 앞 문단과 붙어 있어도 따로 떼서, 바로 앞 문단을 고쳐도 코드 블록은 다시 렌더링하지 않게
       flush(lineNo);
       fence = open[1]!;
+      listIndent = 0;
       current.push(line);
       continue;
     }
@@ -77,11 +93,23 @@ function normalizeNewlines(text: string): string {
   return text.replace(/\r\n?/g, "\n");
 }
 
-/** 이 줄이 열린 코드 블록(fence)을 닫는지 */
-function isFenceClose(line: string, fence: string): boolean {
+/** 이 줄이 열린 코드 블록(fence)을 닫는지. indent = 코드 블록이 들어 있는 목록 항목의 폭 (목록 밖이면 0) */
+function isFenceClose(line: string, fence: string, indent: number): boolean {
   const char = fence[0]!;
-  const match = /^ {0,3}(`+|~+)[ \t]*$/.exec(line);
-  return match !== null && match[1]![0] === char && match[1]!.length >= fence.length;
+  const match = /^[ \t]*(`+|~+)[ \t]*$/.exec(line);
+  return match !== null && match[1]![0] === char && match[1]!.length >= fence.length && indentWidth(line) <= indent + 3;
+}
+
+/** 줄 앞 들여쓰기 칸 수 */
+function indentWidth(line: string): number {
+  return columns(/^[ \t]*/.exec(line)![0]);
+}
+
+/** 글자가 차지하는 칸 수 (탭은 4칸 자리까지) */
+function columns(text: string): number {
+  let width = 0;
+  for (const char of text) width += char === "\t" ? 4 - (width % 4) : 1;
+  return width;
 }
 
 /** 블록 미리보기 결과 */

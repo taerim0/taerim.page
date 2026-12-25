@@ -139,6 +139,23 @@ export function mathPlaceholder(index: number): string {
 /** 인용·목록 기호나 깊은 들여쓰기 뒤의 한 줄 $$…$$ */
 const NESTED_BLOCK_MATH = /^([ \t]*(?:(?:>|(?:[-*+]|\d{1,9}[.)])(?=[ \t]))[ \t]*)*)(\$\$.+\$\$)([ \t]*)$/;
 
+/** 목록 항목 안에서 여는 $$ (`- $$`, 항목 안에 들여쓴 $$) */
+const LIST_BLOCK_MATH_OPEN = new RegExp(`^(${LIST_PREFIX})(\\$\\$.*)$`);
+
+/**
+ * 목록 항목 안에서 여러 줄로 쓴 블록 수식의 마지막 줄. 아니면 -1 (렌더러와 같이 항목 밖으로 나가면 수식이 아님)
+ * @param prefix 여는 $$ 앞의 들여쓰기와 목록 기호
+ */
+function listMathEnd(lines: readonly string[], start: number, prefix: string): number {
+  const indent = indentWidth(prefix);
+  for (let j = start + 1; j < lines.length; j++) {
+    const line = lines[j]!;
+    if (line.trim() !== "" && indentWidth(/^[ \t]*/.exec(line)![0]) < indent) return -1;
+    if (line.trimEnd().endsWith("$$")) return j;
+  }
+  return -1;
+}
+
 /**
  * 수식을 [[MATH_n]] 자리표로. 블록($$ 줄)은 한 줄로, 문장 안($…$)은 그 자리에.
  * 인라인 코드(`…`) 안의 $는 건드리지 않는다. 찾는 규칙은 렌더러와 같음(inlineMathFinder)
@@ -157,6 +174,14 @@ export function protectMath(text: string): { text: string; maths: ProtectedMath[
       if (nested && !hasInnerBlockMark(nested[2]!.slice(2))) {
         out.push(nested[1]! + mathPlaceholder(maths.length) + nested[3]!);
         maths.push({ source: nested[2]!, block: false });
+        continue;
+      }
+      const inList = LIST_BLOCK_MATH_OPEN.exec(lines[i]!);
+      const listEnd = inList && canClose && !hasInnerBlockMark(inList[2]!.slice(2)) ? listMathEnd(lines, i, inList[1]!) : -1;
+      if (listEnd !== -1) {
+        out.push(inList![1]! + mathPlaceholder(maths.length));
+        maths.push({ source: [inList![2]!, ...lines.slice(i + 1, listEnd + 1)].join("\n"), block: false });
+        i = listEnd;
       } else out.push(lines[i]!);
       continue;
     }

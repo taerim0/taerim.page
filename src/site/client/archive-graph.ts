@@ -65,6 +65,7 @@ function isSettled(element: HTMLElement, show: boolean): boolean {
   if (!current) return show === !element.hidden;
   if (current.show === show) return true;
   current.animation.cancel();
+  element.style.overflow = ""; // 멈춘 접기가 걸어 둔 것 (움직임 없이 바로 맞출 때는 다시 풀 곳이 없음)
   moving.delete(element);
   return false;
 }
@@ -224,6 +225,14 @@ export function startArchiveGraph(reducedMotion: boolean): void {
       // 저장이 막힌 브라우저: 이 페이지에서만
     }
     update(!reducedMotion);
+  });
+  // 열어 둔 채 #만 바뀜 (주소를 고침·뒤로 가기): 접혀 있던 줄이면 펴고 그리로. 브라우저는 숨은 줄로는 스크롤하지 않음
+  addEventListener("hashchange", () => {
+    const next = reveal(view, kindsAtHash());
+    if (next.off.length === view.off.length) return;
+    view.off = next.off;
+    update(false);
+    document.getElementById(location.hash.slice(1))?.scrollIntoView();
   });
   update(false);
 }

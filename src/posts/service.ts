@@ -192,7 +192,8 @@ export class PostService {
     const at = this.#timestamp();
 
     if (post.status === "published") {
-      const base = (await this.#repo.getDraft(id)) ?? post;
+      // 작업본이 없으면 글을 다시 읽는다: 위에서 읽은 뒤 다른 창이 작업본을 반영했으면 post가 옛 내용이라
+      const base = (await this.#repo.getDraft(id)) ?? (await this.#requirePost(id));
       const draft: PostDraft = {
         postId: id,
         title: base.title,

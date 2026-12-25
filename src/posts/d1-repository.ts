@@ -226,26 +226,14 @@ export class D1PostRepository implements PostRepository {
   }
 
   async restore(id: number, at: string): Promise<Post | null> {
-    const [post, draft] = await Promise.all([this.get(id, { includeTrashed: true }), this.getDraft(id)]);
-    if (!post || post.deletedAt === null) return null;
-
-    // 휴지통에서 꺼내기 + 초안으로 + (작업본이 있으면) 내용 덮어쓰기·태그 바꾸기·작업본 지우기를 한 트랜잭션으로
-    const restoreAsDraft = "status = 'draft', updated_at = ?, deleted_at = NULL";
-    const whereTrashed = "WHERE id = ? AND deleted_at IS NOT NULL";
-    await this.#db.batch(
-      draft
-        ? [
-            this.#db
-              .prepare(
-                `UPDATE posts SET title = ?, body = ?, summary = ?, thumbnail = ?, ${restoreAsDraft} ${whereTrashed}`,
-              )
-              .bind(draft.title, draft.body, draft.summary, draft.thumbnail, at, id),
-            ...this.#replaceTags("?", [id], draft.tags),
-            this.#db.prepare("DELETE FROM post_drafts WHERE post_id = ?").bind(id),
-          ]
-        : [this.#db.prepare(`UPDATE posts SET ${restoreAsDraft} ${whereTrashed}`).bind(at, id)],
-    );
-    return this.get(id);
+    // (작업본이 있으면) 작업본 내용으로 덮기 + 휴지통에서 꺼내 초안으로를 한 트랜잭션으로
+    const results = await this.#db.batch([
+      ...this.#mergeDraft(id, "p.deleted_at IS NOT NULL"),
+      this.#db
+        .prepare("UPDATE posts SET status = 'draft', updated_at = ?, deleted_at = NULL WHERE id = ? AND deleted_at IS NOT NULL")
+        .bind(at, id),
+    ]);
+    return (results.at(-1)?.meta.changes ?? 0) > 0 ? this.get(id) : null;
   }
 
   async purge(id: number): Promise<boolean> {
@@ -299,21 +287,14 @@ export class D1PostRepository implements PostRepository {
   }
 
   async applyDraft(postId: number, at: string): Promise<Post | null> {
-    const [post, draft] = await Promise.all([this.get(postId), this.getDraft(postId)]);
-    if (!post || !draft) return null;
-
-    // 내용 덮어쓰기 + 태그 바꾸기 + 작업본 지우기를 한 트랜잭션으로
-    await this.#db.batch([
+    // 수정 시각 기록 + 작업본 내용으로 덮기를 한 트랜잭션으로. 작업본이 없거나 휴지통이면 첫 문장부터 아무것도 안 바뀐다
+    const [touched] = await this.#db.batch([
       this.#db
-        .prepare(
-          `UPDATE posts SET title = ?, body = ?, summary = ?, thumbnail = ?, updated_at = ?
-           WHERE id = ? AND deleted_at IS NULL`,
-        )
-        .bind(draft.title, draft.body, draft.summary, draft.thumbnail, at, postId),
-      ...this.#replaceTags("?", [postId], draft.tags),
-      this.#db.prepare("DELETE FROM post_drafts WHERE post_id = ?").bind(postId),
+        .prepare("UPDATE posts SET updated_at = ? WHERE id = ? AND deleted_at IS NULL AND EXISTS (SELECT 1 FROM post_drafts d WHERE d.post_id = posts.id)")
+        .bind(at, postId),
+      ...this.#mergeDraft(postId, "p.deleted_at IS NULL"),
     ]);
-    return this.get(postId);
+    return (touched?.meta.changes ?? 0) > 0 ? this.get(postId) : null;
   }
 
   async counts(kinds?: readonly PostKind[]): Promise<PostCounts> {
@@ -423,6 +404,32 @@ export class D1PostRepository implements PostRepository {
       )
       .all<{ name: string; post_id: number }>();
     return results.map((row) => ({ name: row.name, postId: Number(row.post_id) }));
+  }
+
+  /**
+   * 작업본 내용을 글에 덮고 작업본을 지우는 문장들 (batch 안에서만). 작업본이 없거나 글이 condition에 안 맞으면 아무것도 안 바뀐다.
+   * 작업본을 미리 읽어 두지 않고 SQL 안에서 읽는다 → 그 사이 다른 창이 저장한 새 작업본을 옛 내용으로 덮고 지우는 일이 없게
+   * @param condition 글(p)이 맞아야 하는 조건
+   */
+  #mergeDraft(postId: number, condition: string): D1PreparedStatement[] {
+    /** 조건에 맞는 글의 작업본 */
+    const draft = `FROM post_drafts d JOIN posts p ON p.id = d.post_id WHERE d.post_id = ? AND ${condition}`;
+    const statement = (sql: string, ...values: D1Value[]) => this.#db.prepare(sql).bind(...values);
+    return [
+      statement(
+        `UPDATE posts SET (title, body, summary, thumbnail) = (SELECT d.title, d.body, d.summary, d.thumbnail ${draft})
+         WHERE id = ? AND EXISTS (SELECT 1 ${draft})`,
+        postId, postId, postId,
+      ),
+      statement(`DELETE FROM post_tags WHERE post_id IN (SELECT d.post_id ${draft})`, postId),
+      statement(`INSERT OR IGNORE INTO tags (name) SELECT j.value FROM (SELECT d.tags AS tags ${draft}) t, json_each(t.tags) j`, postId),
+      statement(
+        `INSERT INTO post_tags (post_id, tag_id)
+         SELECT ?, id FROM tags WHERE name IN (SELECT j.value FROM (SELECT d.tags AS tags ${draft}) t, json_each(t.tags) j)`,
+        postId, postId,
+      ),
+      statement(`DELETE FROM post_drafts WHERE post_id IN (SELECT d.post_id ${draft})`, postId),
+    ];
   }
 
   /**

@@ -62,17 +62,10 @@ const DOLLAR = 0x24;
 const BACKSLASH = 0x5c;
 
 /**
- * src[start]의 `$`에서 시작하는 문장 안 수식의 닫는 `$` 위치. 수식이 아니면 -1
+ * 글(src)에서 문장 안 수식을 찾는 함수를 만든다. 찾기(start) = src[start]의 `$`에서 시작하는 수식의 닫는 `$` 위치, 수식이 아니면 -1
  * - `$$`(블록 표시)는 문장 안 수식으로 보지 않음. 단, 붙어 있는 두 수식 `$a$$b$`의 가운데는 블록 표시가 아님
  * - 여는 $ 뒤 공백 ✗, 닫는 $ 앞 공백 ✗, 닫는 $ 뒤 숫자 ✗, 빈 수식 ✗, \$ 는 건너뜀
- */
-export function inlineMathEnd(src: string, start: number): number {
-  return inlineMathFinder(src)(start);
-}
-
-/**
- * 한 글에서 inlineMathEnd를 여러 번 부를 때 쓰는 찾기. 결과는 같고, 닫는 $가 없다고 확인한 구간은 다시 훑지 않는다
- * (안 그러면 닫히지 않는 $가 많은 긴 문단에서 걸리는 시간이 길이의 제곱으로 늘어남)
+ * - 닫는 $가 없다고 확인한 구간은 다시 훑지 않는다 (안 그러면 닫히지 않는 $가 많은 긴 문단에서 걸리는 시간이 길이의 제곱으로 늘어남)
  */
 export function inlineMathFinder(src: string): (start: number) => number {
   /** 이 구간(from부터 to 앞까지)에서 시작하면 닫는 $가 없음 */

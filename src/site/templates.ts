@@ -25,7 +25,7 @@ import { formatDate, formatDay, LOCALES, localizedPath, MESSAGES, SOURCE_LOCALE 
 import type { Locale } from "./i18n.ts";
 import type { TagScope } from "./paths.ts";
 import type { ImageSize } from "./images.ts";
-import { activityAnchor, ARCHIVE_PATH, DAILY_PATH, entryPath, NOTES_PATH, scopeOfKind, TRAVEL_PATH, pagePath, projectPath, PROJECTS_PATH, SCOPE_PATHS, scopedTagPath, postPath, POSTS_PATH, SEARCH_BODY_PATH, SEARCH_INDEX_PATH, SEARCH_PATH, STATS_PATH, tagPath, TAGS_PATH } from "./paths.ts";
+import { activityAnchor, ARCHIVE_PATH, DAILY_PATH, entryPath, NOTES_PATH, scopeOfKind, TRAVEL_PATH, pagePath, projectPath, PROJECTS_PATH, SCOPE_PATHS, scopedTagPath, POSTS_PATH, SEARCH_BODY_PATH, SEARCH_INDEX_PATH, SEARCH_PATH, STATS_PATH, tagPath, TAGS_PATH } from "./paths.ts";
 
 /** 템플릿 결과 (값이 모두 동기라 실제로는 바로 문자열이 나오지만, 타입상 Promise일 수 있음 → 빌드에서 await) */
 export type Html = HtmlEscapedString | Promise<HtmlEscapedString>;
@@ -204,7 +204,6 @@ function navLink(href: string, label: string, current: boolean): Html {
 
 /** 바닥글 (설계 15-4): RSS · GitHub · Contact: 이메일 (비운 칸은 안 보임, 이메일은 링크 없이 글로만) + © 빌드한 해 이름 */
 function footer(site: SiteConfig, locale: Locale): Html {
-  const m = MESSAGES[locale];
   const p = site.profile;
   const links = [
     html`<a href="${localizedPath(locale, "/rss.xml")}">RSS</a>`,

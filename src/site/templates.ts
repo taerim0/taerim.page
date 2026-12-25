@@ -487,13 +487,15 @@ interface PostPageProps {
   neighbors?: { prev?: PostCardData; next?: PostCardData };
   /** 조회 수 (설계 2-2, 한·영 합계). 0이거나 없으면 안 보임 */
   views?: number;
+  /** 이미지 주소 → 원래 크기 (대표 이미지에 width·height → 그림이 떠도 본문이 밀리지 않음) */
+  imageSizes?: ReadonlyMap<string, ImageSize>;
 }
 
 /**
  * 글 페이지. 목차는 본문 앞에 두고, 넓은 화면에서는 CSS로 옆에 붙인다 (좁으면 제목 아래 그대로).
  * 제목이 하나뿐이거나 없으면 목차를 넣지 않는다.
  */
-export function postPage({ site, locale = SOURCE_LOCALE, post, bodyHtml, toc, alternates, neighbors, views }: PostPageProps): Html {
+export function postPage({ site, locale = SOURCE_LOCALE, post, bodyHtml, toc, alternates, neighbors, views, imageSizes }: PostPageProps): Html {
   return layout({
     site,
     locale,
@@ -507,7 +509,7 @@ export function postPage({ site, locale = SOURCE_LOCALE, post, bodyHtml, toc, al
     moduleScript: site.giscus ? COMMENTS_SCRIPT : undefined,
     bodyClass: "page-post",
     section: scopeOfKind(post.kind),
-    body: postLayout(locale, toc, html`${article(locale, post, bodyHtml, views, true)}
+    body: postLayout(locale, toc, html`${article(locale, post, bodyHtml, { views, hero: true, imageSizes })}
         ${postNav(locale, neighbors)}
         ${site.giscus ? comments(locale, site.giscus, post.id) : ""}`),
   });
@@ -575,10 +577,11 @@ function postNav(locale: Locale, neighbors: PostPageProps["neighbors"], labels?:
  * 글 박스 (글 페이지와 미번역 페이지가 같이 씀, 설계 16-3):
  * 대표 이미지(있을 때만, 맨 위) → 제목 → 요약 → 날짜·조회 수·태그 → 구분선 → 본문
  */
-function article(locale: Locale, post: Post, bodyHtml: string, views?: number, hero = false): Html {
+function article(locale: Locale, post: Post, bodyHtml: string, { views, hero = false, imageSizes }: { views?: number; hero?: boolean; imageSizes?: ReadonlyMap<string, ImageSize> } = {}): Html {
+  const size = post.thumbnail ? imageSizes?.get(post.thumbnail) : undefined;
   return html`
     <article class="post card">
-      ${hero && post.thumbnail ? html`<img class="post-hero" src="${post.thumbnail}" alt="">` : ""}
+      ${hero && post.thumbnail ? html`<img class="post-hero" src="${post.thumbnail}" alt=""${size ? html` width="${size.width}" height="${size.height}"` : ""}>` : ""}
       <div class="post-inner">
         <header class="post-header">
           <h1 class="post-title">${post.title}</h1>

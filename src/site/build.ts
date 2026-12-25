@@ -218,13 +218,13 @@ export async function buildSite({ site: baseSite, settings, activities = [], pro
       if (locale === SOURCE_LOCALE) {
         const { html, toc } = renderKorean(post.body);
         bodyHtmlOf.set(post.id, html);
-        await add(path, (isLifeKind(post.kind) ? lifePostPage : postPage)({ site, post, bodyHtml: html, toc, alternates: localesOf(post.id), neighbors, views: views?.get(post.id) }));
+        await add(path, (isLifeKind(post.kind) ? lifePostPage : postPage)({ site, post, bodyHtml: html, toc, alternates: localesOf(post.id), neighbors, views: views?.get(post.id), imageSizes }));
         lastmod.set(path, post.updatedAt);
       } else if (translation) {
         const { html, toc } = renderDocument(translation.body, { imageSizes, locale });
         const translated = { ...post, title: translation.title, summary: translation.summary };
         bodyHtmlOf.set(post.id, html);
-        await add(path, (isLifeKind(post.kind) ? lifePostPage : postPage)({ site, locale, post: translated, bodyHtml: html, toc, alternates: localesOf(post.id), neighbors, views: views?.get(post.id) }));
+        await add(path, (isLifeKind(post.kind) ? lifePostPage : postPage)({ site, locale, post: translated, bodyHtml: html, toc, alternates: localesOf(post.id), neighbors, views: views?.get(post.id), imageSizes }));
         lastmod.set(path, translation.updatedAt);
       } else {
         const { html } = renderKorean(post.body);

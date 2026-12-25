@@ -1,5 +1,5 @@
 import { ImageError } from "../images/errors.ts";
-import { ConflictError, NotFoundError, PostError, ValidationError } from "../shared/errors.ts";
+import { ConflictError, NotFoundError, PostError, StaleError, ValidationError } from "../shared/errors.ts";
 import type { FieldIssue } from "../shared/errors.ts";
 import { TranslationError } from "../translations/llm.ts";
 
@@ -11,6 +11,7 @@ export type ErrorCode =
   | "forbidden"
   | "not_found"
   | "conflict"
+  | "stale"
   | "payload_too_large"
   | "unprocessable"
   | "rate_limited"
@@ -38,6 +39,8 @@ const STATUS_BY_CODE: Record<ErrorCode, ErrorStatus> = {
   forbidden: 403,
   not_found: 404,
   conflict: 409,
+  /** 화면이 연 뒤에 다른 곳에서 먼저 저장됨 (설계 33) */
+  stale: 409,
   payload_too_large: 413,
   /** 요청은 맞지만 처리할 수 없음 (예: 글이 너무 길어 번역이 잘림) */
   unprocessable: 422,
@@ -72,7 +75,7 @@ export const INTERNAL_MESSAGE = "서버에서 문제가 생겼어요. 잠시 후
 /**
  * 어떤 오류든 HTTP 상태와 응답 본문으로 바꾼다.
  * - HttpError: 그 오류의 상태·코드
- * - 글 기능 오류: 입력 오류 400 / 없음 404 / 상태 충돌 409
+ * - 글 기능 오류: 입력 오류 400 / 없음 404 / 상태 충돌·먼저 저장됨 409
  * - 그 밖(버그 등): 500, 메시지는 감춘다 → expected가 false이면 호출하는 쪽에서 로그를 남긴다
  */
 export function toErrorResponse(error: unknown): { status: ErrorStatus; body: ErrorBody; expected: boolean } {
@@ -87,6 +90,9 @@ export function toErrorResponse(error: unknown): { status: ErrorStatus; body: Er
   }
   if (error instanceof ConflictError) {
     return { status: 409, body: errorBody("conflict", error.message), expected: true };
+  }
+  if (error instanceof StaleError) {
+    return { status: 409, body: errorBody("stale", error.message), expected: true };
   }
   if (error instanceof ImageError) {
     return error.kind === "too_large"

@@ -93,9 +93,9 @@ export class MemoryPostRepository implements PostRepository {
     };
   }
 
-  async update(id: number, changes: PostChanges): Promise<Post | null> {
+  async update(id: number, changes: PostChanges, base?: string): Promise<Post | null> {
     const post = this.#activePost(id);
-    if (!post) return null;
+    if (!post || !this.#isFresh(id, base)) return null;
     // 값이 undefined인 항목은 "안 바꿈"으로 본다
     for (const [key, value] of Object.entries(changes)) {
       if (value !== undefined) {
@@ -160,20 +160,20 @@ export class MemoryPostRepository implements PostRepository {
     return draft ? structuredClone(draft) : null;
   }
 
-  async saveDraft(draft: PostDraft): Promise<boolean> {
-    if (this.#activePost(draft.postId)?.status !== "published") return false;
+  async saveDraft(draft: PostDraft, base?: string): Promise<boolean> {
+    if (this.#activePost(draft.postId)?.status !== "published" || !this.#isFresh(draft.postId, base)) return false;
     this.#drafts.set(draft.postId, { ...structuredClone(draft), tags: sortTagNames(draft.tags) });
     return true;
   }
 
-  async deleteDraft(postId: number): Promise<boolean> {
-    return this.#drafts.delete(postId);
+  async deleteDraft(postId: number, base?: string): Promise<boolean> {
+    return this.#isFresh(postId, base) && this.#drafts.delete(postId);
   }
 
-  async applyDraft(postId: number, at: string): Promise<Post | null> {
+  async applyDraft(postId: number, at: string, base?: string): Promise<Post | null> {
     const post = this.#activePost(postId);
     const draft = this.#drafts.get(postId);
-    if (!post || !draft) return null;
+    if (!post || !draft || !this.#isFresh(postId, base)) return null;
 
     // 메모리에서는 아래 두 동작 사이에 실패할 일이 없어서 그대로 "한 번에" 처리된다.
     post.title = draft.title;
@@ -264,6 +264,11 @@ export class MemoryPostRepository implements PostRepository {
     return [...counts]
       .map(([name, count]) => ({ name, count }))
       .sort((a, b) => compareTagNames(a.name, b.name));
+  }
+
+  /** 화면이 연 내용이 지금 것과 같은지 (설계 33) */
+  #isFresh(id: number, base: string | undefined): boolean {
+    return base === undefined || (this.#drafts.get(id) ?? this.#posts.get(id))?.updatedAt === base;
   }
 
   /** 휴지통에 없는 글(저장된 원본). 밖으로 내보낼 때는 반드시 복사한다. */

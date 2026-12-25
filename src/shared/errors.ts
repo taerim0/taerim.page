@@ -63,3 +63,6 @@ export class NotFoundError extends PostError {}
 
 /** 지금 상태에서는 할 수 없음 (409). 예: 이미 공개된 글을 다시 공개 */
 export class ConflictError extends PostError {}
+
+/** 화면이 연 뒤에 다른 곳에서 먼저 저장됨 (409, 설계 33). 화면이 다시 읽어서 비교해야 하므로 ConflictError와 구분한다 */
+export class StaleError extends PostError {}

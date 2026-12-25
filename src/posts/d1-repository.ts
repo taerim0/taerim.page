@@ -187,7 +187,7 @@ export class D1PostRepository implements PostRepository {
     return { items, page, pageSize, total, totalPages: Math.ceil(total / pageSize) };
   }
 
-  async update(id: number, changes: PostChanges): Promise<Post | null> {
+  async update(id: number, changes: PostChanges, base?: string): Promise<Post | null> {
     if (!(await this.get(id))) return null; // 없거나 휴지통이면 고치지 않는다
 
     const sets: string[] = [];
@@ -200,16 +200,19 @@ export class D1PostRepository implements PostRepository {
       }
     }
 
+    const fresh = freshWhen(id, base);
     const statements: D1PreparedStatement[] = [];
+    // 태그 먼저: 글을 고치면 수정 시각이 바뀌어서 그 뒤의 비교가 맞지 않게 된다
+    if (changes.tags !== undefined) statements.push(...this.#replaceTags("?", [id], changes.tags, fresh));
     if (sets.length > 0) {
       statements.push(
         this.#db
-          .prepare(`UPDATE posts SET ${sets.join(", ")} WHERE id = ? AND deleted_at IS NULL`)
-          .bind(...values, id),
+          .prepare(`UPDATE posts SET ${sets.join(", ")} WHERE id = ? AND deleted_at IS NULL AND ${fresh.sql}`)
+          .bind(...values, id, ...fresh.values),
       );
     }
-    if (changes.tags !== undefined) statements.push(...this.#replaceTags("?", [id], changes.tags));
-    if (statements.length > 0) await this.#db.batch(statements);
+    const results = statements.length > 0 ? await this.#db.batch(statements) : [];
+    if (base !== undefined && sets.length > 0 && results.at(-1)?.meta.changes === 0) return null;
 
     return this.get(id);
   }
@@ -266,12 +269,13 @@ export class D1PostRepository implements PostRepository {
     return row ? toDraft(row) : null;
   }
 
-  async saveDraft(draft: PostDraft): Promise<boolean> {
+  async saveDraft(draft: PostDraft, base?: string): Promise<boolean> {
+    const fresh = freshWhen(draft.postId, base);
     // 공개 글이고 휴지통이 아닐 때만 넣는다. 이미 작업본이 있으면 덮어쓴다.
     const result = await this.#db
       .prepare(
         `INSERT INTO post_drafts (post_id, title, body, summary, thumbnail, tags, updated_at)
-         SELECT ?, ?, ?, ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM posts WHERE id = ? AND deleted_at IS NULL AND status = 'published')
+         SELECT ?, ?, ?, ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM posts WHERE id = ? AND deleted_at IS NULL AND status = 'published') AND ${fresh.sql}
          ON CONFLICT (post_id) DO UPDATE SET
            title = excluded.title, body = excluded.body, summary = excluded.summary,
            thumbnail = excluded.thumbnail, tags = excluded.tags, updated_at = excluded.updated_at`,
@@ -285,23 +289,27 @@ export class D1PostRepository implements PostRepository {
         JSON.stringify(sortTagNames(draft.tags)),
         draft.updatedAt,
         draft.postId,
+        ...fresh.values,
       )
       .run();
     return result.meta.changes > 0;
   }
 
-  async deleteDraft(postId: number): Promise<boolean> {
-    const result = await this.#db.prepare("DELETE FROM post_drafts WHERE post_id = ?").bind(postId).run();
+  async deleteDraft(postId: number, base?: string): Promise<boolean> {
+    const fresh = freshWhen(postId, base);
+    const result = await this.#db.prepare(`DELETE FROM post_drafts WHERE post_id = ? AND ${fresh.sql}`).bind(postId, ...fresh.values).run();
     return result.meta.changes > 0;
   }
 
-  async applyDraft(postId: number, at: string): Promise<Post | null> {
+  async applyDraft(postId: number, at: string, base?: string): Promise<Post | null> {
     // 수정 시각 기록 + 작업본 내용으로 덮기를 한 트랜잭션으로. 작업본이 없거나 휴지통이면 첫 문장부터 아무것도 안 바뀐다
+    const sameBase = base === undefined ? "1" : "d.updated_at = ?";
+    const bases = base === undefined ? [] : [base];
     const [touched] = await this.#db.batch([
       this.#db
-        .prepare("UPDATE posts SET updated_at = ? WHERE id = ? AND deleted_at IS NULL AND EXISTS (SELECT 1 FROM post_drafts d WHERE d.post_id = posts.id)")
-        .bind(at, postId),
-      ...this.#mergeDraft(postId, "p.deleted_at IS NULL"),
+        .prepare(`UPDATE posts SET updated_at = ? WHERE id = ? AND deleted_at IS NULL AND EXISTS (SELECT 1 FROM post_drafts d WHERE d.post_id = posts.id AND ${sameBase})`)
+        .bind(at, postId, ...bases),
+      ...this.#mergeDraft(postId, `p.deleted_at IS NULL AND ${sameBase}`, bases),
     ]);
     return (touched?.meta.changes ?? 0) > 0 ? this.get(postId) : null;
   }
@@ -418,26 +426,28 @@ export class D1PostRepository implements PostRepository {
   /**
    * 작업본 내용을 글에 덮고 작업본을 지우는 문장들 (batch 안에서만). 작업본이 없거나 글이 condition에 안 맞으면 아무것도 안 바뀐다.
    * 작업본을 미리 읽어 두지 않고 SQL 안에서 읽는다 → 그 사이 다른 창이 저장한 새 작업본을 옛 내용으로 덮고 지우는 일이 없게
-   * @param condition 글(p)이 맞아야 하는 조건
+   * @param condition 글(p)과 작업본(d)이 맞아야 하는 조건
+   * @param values condition의 ? 에 넣을 값
    */
-  #mergeDraft(postId: number, condition: string): D1PreparedStatement[] {
+  #mergeDraft(postId: number, condition: string, values: D1Value[] = []): D1PreparedStatement[] {
     /** 조건에 맞는 글의 작업본 */
     const draft = `FROM post_drafts d JOIN posts p ON p.id = d.post_id WHERE d.post_id = ? AND ${condition}`;
-    const statement = (sql: string, ...values: D1Value[]) => this.#db.prepare(sql).bind(...values);
+    const from = [postId, ...values];
+    const statement = (sql: string, ...bound: D1Value[]) => this.#db.prepare(sql).bind(...bound);
     return [
       statement(
         `UPDATE posts SET (title, body, summary, thumbnail) = (SELECT d.title, d.body, d.summary, d.thumbnail ${draft})
          WHERE id = ? AND EXISTS (SELECT 1 ${draft})`,
-        postId, postId, postId,
+        ...from, postId, ...from,
       ),
-      statement(`DELETE FROM post_tags WHERE post_id IN (SELECT d.post_id ${draft})`, postId),
-      statement(`INSERT OR IGNORE INTO tags (name) SELECT j.value FROM (SELECT d.tags AS tags ${draft}) t, json_each(t.tags) j`, postId),
+      statement(`DELETE FROM post_tags WHERE post_id IN (SELECT d.post_id ${draft})`, ...from),
+      statement(`INSERT OR IGNORE INTO tags (name) SELECT j.value FROM (SELECT d.tags AS tags ${draft}) t, json_each(t.tags) j`, ...from),
       statement(
         `INSERT INTO post_tags (post_id, tag_id)
          SELECT ?, id FROM tags WHERE name IN (SELECT j.value FROM (SELECT d.tags AS tags ${draft}) t, json_each(t.tags) j)`,
-        postId, postId,
+        postId, ...from,
       ),
-      statement(`DELETE FROM post_drafts WHERE post_id IN (SELECT d.post_id ${draft})`, postId),
+      statement(`DELETE FROM post_drafts WHERE post_id IN (SELECT d.post_id ${draft})`, ...from),
     ];
   }
 
@@ -446,18 +456,19 @@ export class D1PostRepository implements PostRepository {
    * 태그 목록은 JSON 하나로 넘겨서(json_each) 태그 개수와 상관없이 ? 자리가 늘지 않게 한다.
    * @param postIdSql 글 id 자리에 쓸 SQL ("?" 또는 하위 쿼리)
    * @param postIdValues postIdSql의 ? 에 넣을 값
+   * @param when 맞을 때만 바꿀 조건
    */
-  #replaceTags(postIdSql: string, postIdValues: D1Value[], tags: readonly string[]): D1PreparedStatement[] {
+  #replaceTags(postIdSql: string, postIdValues: D1Value[], tags: readonly string[], when: Condition = ALWAYS): D1PreparedStatement[] {
     const tagsJson = JSON.stringify(sortTagNames(tags));
     return [
-      this.#db.prepare(`DELETE FROM post_tags WHERE post_id = ${postIdSql}`).bind(...postIdValues),
-      this.#db.prepare("INSERT OR IGNORE INTO tags (name) SELECT value FROM json_each(?)").bind(tagsJson),
+      this.#db.prepare(`DELETE FROM post_tags WHERE post_id = ${postIdSql} AND ${when.sql}`).bind(...postIdValues, ...when.values),
+      this.#db.prepare(`INSERT OR IGNORE INTO tags (name) SELECT value FROM json_each(?) WHERE ${when.sql}`).bind(tagsJson, ...when.values),
       this.#db
         .prepare(
           `INSERT INTO post_tags (post_id, tag_id)
-           SELECT ${postIdSql}, id FROM tags WHERE name IN (SELECT value FROM json_each(?))`,
+           SELECT ${postIdSql}, id FROM tags WHERE name IN (SELECT value FROM json_each(?)) AND ${when.sql}`,
         )
-        .bind(...postIdValues, tagsJson),
+        .bind(...postIdValues, tagsJson, ...when.values),
     ];
   }
 }
@@ -501,5 +512,21 @@ function toDraft(row: DraftRow): PostDraft {
     thumbnail: row.thumbnail,
     tags: parseTags(row.tags),
     updatedAt: row.updated_at,
+  };
+}
+
+/** SQL 조건과 그 ? 에 넣을 값 */
+interface Condition {
+  sql: string;
+  values: D1Value[];
+}
+const ALWAYS: Condition = { sql: "1", values: [] };
+
+/** 화면이 연 내용(base = 수정 시각)이 지금 것과 같을 때 (설계 33). 작업본이 있으면 작업본, 없으면 글의 시각과 비교 */
+function freshWhen(postId: number, base: string | undefined): Condition {
+  if (base === undefined) return ALWAYS;
+  return {
+    sql: "COALESCE((SELECT updated_at FROM post_drafts WHERE post_id = ?), (SELECT updated_at FROM posts WHERE id = ?)) = ?",
+    values: [postId, postId, base],
   };
 }

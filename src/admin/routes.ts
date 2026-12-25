@@ -88,10 +88,13 @@ export function createApiRoutes({ service, render, deploy, images, cleanup, tran
 
   api.get("/posts/:id", async (c) => c.json(await service.getForEdit(idParam(c))));
 
-  /** 저장: 보낸 칸만 바뀌므로 PATCH (빈 값을 보내면 그 칸을 비움) */
+  /**
+   * 저장: 보낸 칸만 바뀌므로 PATCH (빈 값을 보내면 그 칸을 비움).
+   * 저장·공개·반영·버리기의 ?base= : 화면이 연 내용의 수정 시각. 그 뒤에 바뀌었으면 409 stale (설계 33). 없으면 비교하지 않음
+   */
   api.patch("/posts/:id", async (c) => {
     const id = idParam(c);
-    return c.json(await service.save(id, await readJson(c)));
+    return c.json(await service.save(id, await readJson(c), baseParam(c)));
   });
 
   /** 휴지통에 넣기 (되돌릴 수 있음). 영구 삭제는 /trash 아래에만 있다. */
@@ -101,7 +104,7 @@ export function createApiRoutes({ service, render, deploy, images, cleanup, tran
   });
 
   // ── 상태 바꾸기 (동작별 주소) ───────────────────────
-  api.post("/posts/:id/publish", async (c) => c.json(await service.publish(idParam(c))));
+  api.post("/posts/:id/publish", async (c) => c.json(await service.publish(idParam(c), baseParam(c))));
   // 종류 바꾸기 (설계 17): { kind: "post" | "note" } → 바로 바뀜 (작업본을 거치지 않음)
   api.put("/posts/:id/kind", async (c) => {
     const body = (await readJson(c)) as { kind?: unknown } | null;
@@ -109,9 +112,9 @@ export function createApiRoutes({ service, render, deploy, images, cleanup, tran
   });
   api.post("/posts/:id/unpublish", async (c) => c.json(await service.unpublish(idParam(c))));
 
-  api.post("/posts/:id/edits/apply", async (c) => c.json(await service.applyEdits(idParam(c))));
+  api.post("/posts/:id/edits/apply", async (c) => c.json(await service.applyEdits(idParam(c), baseParam(c))));
   api.delete("/posts/:id/edits", async (c) => {
-    await service.discardEdits(idParam(c));
+    await service.discardEdits(idParam(c), baseParam(c));
     return c.body(null, 204);
   });
 
@@ -318,6 +321,11 @@ function idParam(c: Context<AdminEnv>, target = "글을"): number {
   const raw = c.req.param("id") ?? "";
   if (!/^[1-9]\d*$/.test(raw) || !Number.isSafeInteger(Number(raw))) throw new HttpError("not_found", `${target} 찾을 수 없어요`);
   return Number(raw);
+}
+
+/** ?base= 화면이 연 내용의 수정 시각 (설계 33). 없으면 undefined */
+function baseParam(c: Context<AdminEnv>): string | undefined {
+  return c.req.query("base");
 }
 
 /**

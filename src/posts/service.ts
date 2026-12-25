@@ -1,4 +1,4 @@
-import { ConflictError, NotFoundError, ValidationError } from "../shared/errors.ts";
+import { ConflictError, NotFoundError, StaleError, ValidationError } from "../shared/errors.ts";
 import type { PostRepository } from "./repository.ts";
 import { TagTree } from "./tag-tree.ts";
 import { isLifeKind, KIND_LABELS, KINDS_OF_SIDE, sideOfKind, SIDE_LABELS, TAG_SIDES } from "./types.ts";
@@ -30,6 +30,7 @@ export type SaveResult =
  *
  * 실패하면 오류를 던진다:
  * - ValidationError: 입력 오류 / NotFoundError: 없음 / ConflictError: 지금 상태에서 불가
+ * - StaleError: 화면이 연 뒤에 다른 곳에서 먼저 저장됨 (설계 33). base(화면이 연 내용의 수정 시각)를 넣은 동작만
  */
 export class PostService {
   readonly #repo: PostRepository;
@@ -189,29 +190,31 @@ export class PostService {
    * 공개 글은 작업본이 있으면 작업본 위에, 없으면 공개본 내용 위에 고친 칸을 덮는다.
    * (공개본은 수정본 반영 전까지 그대로)
    */
-  async save(id: number, raw: unknown): Promise<SaveResult> {
+  async save(id: number, raw: unknown, base?: string): Promise<SaveResult> {
     const patch = validatePostPatch(raw);
     const post = await this.#requirePost(id);
+    await this.#requireFresh(id, base);
     if (patch.tags !== undefined) await this.#prepareTags(patch.tags, post.kind ?? "post");
     const at = this.#timestamp();
 
     if (post.status === "published") {
       // 작업본이 없으면 글을 다시 읽는다: 위에서 읽은 뒤 다른 창이 작업본을 반영했으면 post가 옛 내용이라
-      const base = (await this.#repo.getDraft(id)) ?? (await this.#requirePost(id));
+      const current = (await this.#repo.getDraft(id)) ?? (await this.#requirePost(id));
       const draft: PostDraft = {
         postId: id,
-        title: base.title,
-        body: base.body,
-        summary: base.summary,
-        thumbnail: base.thumbnail,
-        tags: base.tags,
+        title: current.title,
+        body: current.body,
+        summary: current.summary,
+        thumbnail: current.thumbnail,
+        tags: current.tags,
         ...patch,
         updatedAt: at,
       };
-      if (await this.#repo.saveDraft(draft)) return { savedTo: "draft", draft };
+      if (await this.#repo.saveDraft(draft, base)) return { savedTo: "draft", draft };
+      await this.#requireFresh(id, base);
       // 저장하는 사이에 비공개(초안)로 바뀜 → 아래에서 글에 바로 저장. 휴지통으로 갔으면 update가 null
     }
-    return { savedTo: "post", post: await this.#updateOrThrow(id, { ...patch, updatedAt: at }) };
+    return { savedTo: "post", post: await this.#updateOrThrow(id, { ...patch, updatedAt: at }, base) };
   }
 
   /**
@@ -236,15 +239,16 @@ export class PostService {
   }
 
   /** 공개. 처음 공개하면 공개 시각을 기록하고, 다시 공개하면 처음 시각을 유지한다. */
-  async publish(id: number): Promise<Post> {
+  async publish(id: number, base?: string): Promise<Post> {
     const post = await this.#requirePost(id);
+    await this.#requireFresh(id, base);
     if (post.status === "published") throw new ConflictError("이미 공개된 글이에요");
     const at = this.#timestamp();
     return this.#updateOrThrow(id, {
       status: "published",
       publishedAt: post.publishedAt ?? at,
       updatedAt: at,
-    });
+    }, base);
   }
 
   /** 비공개(초안으로 되돌리기). 수정 중인 작업본이 있으면 막는다. */
@@ -258,17 +262,20 @@ export class PostService {
   }
 
   /** 수정본 반영: 작업본을 공개본에 덮어쓴다. */
-  async applyEdits(id: number): Promise<Post> {
+  async applyEdits(id: number, base?: string): Promise<Post> {
     await this.#requirePost(id);
-    const applied = await this.#repo.applyDraft(id, this.#timestamp());
-    if (!applied) throw new NotFoundError("반영할 작업본이 없어요");
-    return applied;
+    const applied = await this.#repo.applyDraft(id, this.#timestamp(), base);
+    if (applied) return applied;
+    await this.#requireFresh(id, base);
+    throw new NotFoundError("반영할 작업본이 없어요");
   }
 
   /** 수정본 버리기 */
-  async discardEdits(id: number): Promise<void> {
+  async discardEdits(id: number, base?: string): Promise<void> {
     await this.#requirePost(id);
-    if (!(await this.#repo.deleteDraft(id))) throw new NotFoundError("버릴 작업본이 없어요");
+    if (await this.#repo.deleteDraft(id, base)) return;
+    await this.#requireFresh(id, base);
+    throw new NotFoundError("버릴 작업본이 없어요");
   }
 
   // ── 휴지통 ───────────────────────────────────────────
@@ -322,10 +329,19 @@ export class PostService {
     return post;
   }
 
-  async #updateOrThrow(id: number, changes: Parameters<PostRepository["update"]>[1]): Promise<Post> {
-    const updated = await this.#repo.update(id, changes);
-    if (!updated) throw notFound();
-    return updated;
+  /** 화면이 연 내용이 지금 것과 같은지. 다르면 StaleError. 저장은 저장소가 한 번 더 비교한다 (이 확인 뒤에 끼어들 수 있어서) */
+  async #requireFresh(id: number, base: string | undefined): Promise<void> {
+    if (base === undefined) return;
+    const post = await this.#requirePost(id);
+    const current = (await this.#repo.getDraft(id)) ?? post;
+    if (current.updatedAt !== base) throw new StaleError("다른 곳에서 먼저 저장했어요. 확인한 뒤 다시 눌러 주세요");
+  }
+
+  async #updateOrThrow(id: number, changes: Parameters<PostRepository["update"]>[1], base?: string): Promise<Post> {
+    const updated = await this.#repo.update(id, changes, base);
+    if (updated) return updated;
+    await this.#requireFresh(id, base);
+    throw notFound();
   }
 }
 

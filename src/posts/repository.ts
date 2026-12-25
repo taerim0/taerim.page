@@ -43,6 +43,8 @@ export function normalizePageSize(pageSize: number | undefined): number {
  * - 태그는 이미 정리된(앞뒤 공백 없음, 중복 없음) 이름 목록이라고 가정한다.
  * - 태그는 넣은 순서와 상관없이 **항상 이름순**으로 돌려준다 (compareTagNames 순서 = D1 기본 정렬).
  * - 휴지통에 있는 글은 고칠 수 없다. 먼저 restore() 해야 한다.
+ * - base (설계 33): 화면이 연 내용의 수정 시각 (작업본이 있으면 작업본 것, 없으면 글 것). 넣으면 지금 것과 같을 때만 바뀌고,
+ *   비교와 저장은 **한 번에** 한다. 다르면 "없음"과 같은 값(null·false)을 돌려주고 아무것도 안 바뀐다. 안 넣으면 비교하지 않는다
  *
  * 목록 정렬 (최신이 앞, 시각이 같으면 id가 큰 글이 앞):
  * - 휴지통 목록: 휴지통에 넣은 시각(deletedAt)
@@ -70,7 +72,7 @@ export interface PostRepository {
   counts(kinds?: readonly PostKind[]): Promise<PostCounts>;
 
   /** 글을 고친다. 넣은 값만 바뀐다. 없거나 휴지통에 있으면 null */
-  update(id: number, changes: PostChanges): Promise<Post | null>;
+  update(id: number, changes: PostChanges, base?: string): Promise<Post | null>;
 
   /**
    * 공개 글을 초안으로. 작업본이 없는지 확인과 상태 바꾸기를 **한 번에** 한다 (그 사이에 작업본이 저장되지 않게).
@@ -103,10 +105,10 @@ export interface PostRepository {
   getDraft(postId: number): Promise<PostDraft | null>;
 
   /** 작업본을 저장한다(있으면 덮어쓴다). 공개 글만 작업본을 가진다: 글이 없거나 휴지통에 있거나 초안이면 false */
-  saveDraft(draft: PostDraft): Promise<boolean>;
+  saveDraft(draft: PostDraft, base?: string): Promise<boolean>;
 
   /** 작업본을 버린다. 버렸으면 true, 없었으면 false */
-  deleteDraft(postId: number): Promise<boolean>;
+  deleteDraft(postId: number, base?: string): Promise<boolean>;
 
   /**
    * 작업본 내용(제목·본문·소개·대표 이미지·태그)을 글에 덮어쓰고 작업본을 지운다.
@@ -114,7 +116,7 @@ export interface PostRepository {
    * @param at 글의 updatedAt으로 기록할 시각
    * @returns 바뀐 글. 작업본이 없거나 글이 휴지통에 있으면 null
    */
-  applyDraft(postId: number, at: string): Promise<Post | null>;
+  applyDraft(postId: number, at: string, base?: string): Promise<Post | null>;
 
   /**
    * 공개 사이트 빌드용: 공개 글 **전부를 본문까지** 한 번에. 휴지통 글은 빼고, 작업본이 아닌 공개본 내용.

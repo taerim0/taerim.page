@@ -12,6 +12,7 @@
  *   팝업의 칸이 곧 편집 화면 값 — 열 때 기억해 두고 [취소]·Esc면 되돌림, [적용]은 닫기만. 저장은 아래 [저장]
  *   시리즈 칸은 고르는 즉시 저장 (series-box.js, 설계 32)
  *   태그는 체크박스 트리 (하위를 고르면 상위는 자동), 찾기 칸에서 Enter = 새 태그, [+ 하위] = 그 아래 새 태그
+ * - 저장 안 한 글은 브라우저에 임시 보관하고, 다시 열면 이어서 쓸지 묻는다 (unsaved.js, 설계 33)
  * - 미리보기 접기·펴기는 본문 도구 줄 오른쪽 끝 동그라미 눈 버튼 (설계 16-13)
  */
 import { bindCalloutHelp } from "./callout-help.js";
@@ -41,13 +42,15 @@ import { bindShortcuts } from "./shortcuts.js";
 import { bindImageUpload, uploadImageFile, waitForUploads } from "./image-upload.js";
 import { createSeriesBox } from "./series-box.js";
 import { translationBadge } from "./translation-badge.js";
-import { clearNotice, confirmDialog, el, flash, formatDateTime, notify } from "./ui.js";
+import { clearNotice, confirmDialog, confirmTwice, el, flash, formatDateTime, notify } from "./ui.js";
+import { bindUnsaved, dropUploadMarks } from "./unsaved.js";
 
 /** @typedef {import("./api.js").Post} Post */
 /** @typedef {import("./api.js").PostDraft} PostDraft */
 /** @typedef {import("./api.js").PostInput} PostInput */
 /** @typedef {import("./api.js").PostPatch} PostPatch */
 /** @typedef {import("./api.js").Limits} Limits */
+/** @typedef {import("./unsaved.js").Unsaved<Values>} Unsaved */
 
 /** 고칠 수 있는 칸 이름 (서버의 칸별 오류 field와 같은 이름) */
 /** @typedef {"title" | "body" | "summary" | "thumbnail" | "tags"} Field */
@@ -271,6 +274,7 @@ async function load() {
   renderKind();
   setPreviewOpen(initialPreviewState()); // 열려 있으면 전체 렌더링까지
   refresh();
+  unsaved.start();
   inputs.title.focus();
   void loadTranslationBadge();
 }
@@ -300,6 +304,52 @@ function setFromServer(post, draft, { overwriteInputs, sent }) {
   setMode(post.status === "draft" ? "draft" : draft ? "editing" : "published");
   renderTags();
 }
+
+// ── 임시 보관 (설계 33) ───────────────────────────────
+
+/** 지금 서버 내용 위에, 보관할 때 고쳤던 칸만 얹은 값. 그 사이 다른 곳에서 바꾼 칸은 살린다 @param {Unsaved} item @returns {Values} */
+function restoredValues(item) {
+  const next = { ...saved, tags: [...saved.tags] };
+  for (const field of FIELDS) {
+    if (sameField(item.values, item.saved, field)) continue;
+    if (field === "tags") next.tags = [...item.values.tags];
+    else next[field] = field === "body" ? dropUploadMarks(item.values.body) : item.values[field];
+  }
+  return next;
+}
+
+/** @type {ReturnType<typeof bindUnsaved<Values>>} */
+const unsaved = bindUnsaved({
+  elements: {
+    bar: $("unsaved"),
+    text: $("unsaved-text"),
+    restore: /** @type {HTMLButtonElement} */ ($("unsaved-restore")),
+    discard: /** @type {HTMLButtonElement} */ ($("unsaved-discard")),
+  },
+  isDirty,
+  snapshot: () => ({ target: postId === null ? "post:new" : `post:${postId}`, values: currentValues(), saved, base: savedAt, kind }),
+  isUseful: (item) => {
+    const next = restoredValues(item);
+    return FIELDS.some((field) => !sameField(next, saved, field));
+  },
+  label: (item) => (postId === null && item.values.title ? `저장 안 한 새 글이 있어요 · ${item.values.title}` : "저장 안 한 글이 있어요"),
+  restore: (item) => {
+    const next = restoredValues(item);
+    for (const field of FIELDS) {
+      if (field === "tags") tags = [...next.tags];
+      else inputs[field].value = next[field];
+    }
+    if (postId === null) {
+      kind = asKind(item.kind);
+      useTagNodes(allTagNodes);
+      renderKind();
+    }
+    clearErrors();
+    renderTags();
+    renderPreviewNow();
+    refresh();
+  },
+});
 
 // ── 화면 그리기 ──────────────────────────────────────
 
@@ -366,6 +416,7 @@ function refresh() {
   buttons.unpublish.disabled = busy;
   buttons.discard.disabled = busy;
   buttons.trash.disabled = busy;
+  unsaved.changed();
 }
 
 /**
@@ -810,34 +861,9 @@ async function moveToTrash() {
   const ok = await run(() => postsApi.trash(id).then(() => {}));
   if (!ok) return;
   leaving = true;
+  unsaved.forget();
   flash("휴지통으로 옮겼어요");
   location.assign("/");
-}
-
-/**
- * 위험한 버튼: 한 번 누르면 "정말 …?"으로 바뀌고, 3초 안에 한 번 더 눌러야 실행
- * @param {HTMLButtonElement} button
- * @param {string} confirmLabel
- * @param {() => Promise<void>} action
- */
-function confirmTwice(button, confirmLabel, action) {
-  const label = button.textContent ?? "";
-  let timer = 0;
-  const reset = () => {
-    clearTimeout(timer);
-    delete button.dataset.confirming;
-    button.textContent = label;
-  };
-  button.addEventListener("click", () => {
-    if (button.dataset.confirming) {
-      reset();
-      void action();
-      return;
-    }
-    button.dataset.confirming = "true";
-    button.textContent = confirmLabel;
-    timer = window.setTimeout(reset, 3000);
-  });
 }
 
 // ── 이벤트 ──────────────────────────────────────────

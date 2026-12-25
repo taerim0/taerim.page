@@ -197,3 +197,29 @@ export function confirmDialog({ title, message, confirmLabel }) {
     cancel.focus();
   });
 }
+
+/**
+ * 위험한 버튼: 한 번 누르면 "정말 …?"으로 바뀌고, 3초 안에 한 번 더 눌러야 실행
+ * @param {HTMLButtonElement} button
+ * @param {string} confirmLabel
+ * @param {() => Promise<void>} action
+ */
+export function confirmTwice(button, confirmLabel, action) {
+  const label = button.textContent ?? "";
+  let timer = 0;
+  const reset = () => {
+    clearTimeout(timer);
+    delete button.dataset.confirming;
+    button.textContent = label;
+  };
+  button.addEventListener("click", () => {
+    if (button.dataset.confirming) {
+      reset();
+      void action();
+      return;
+    }
+    button.dataset.confirming = "true";
+    button.textContent = confirmLabel;
+    timer = window.setTimeout(reset, 3000);
+  });
+}

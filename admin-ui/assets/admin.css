@@ -116,6 +116,9 @@ a { color: inherit; }
 .editor-status .preview-toggle { margin-left: auto; }
 .dirty { color: var(--warn); font-weight: 600; }
 .state-help { margin: 0; padding: 8px 12px; border-radius: 6px; background: var(--accent-soft); color: var(--accent); }
+/* 저장 안 하고 닫힌 글 알림 (설계 33) */
+.unsaved { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 6px 8px 6px 12px; border-radius: 6px; background: var(--warn-soft); color: var(--warn-text); }
+.unsaved-text { flex: 1 1 14em; min-width: 0; overflow-wrap: anywhere; }
 
 /* 쓰기 | 미리보기. 미리보기를 닫으면 쓰기가 전체 폭 */
 .editor-grid { position: relative; flex: 1; min-height: 0; display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: minmax(0, 1fr); gap: 16px; }

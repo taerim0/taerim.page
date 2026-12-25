@@ -149,14 +149,24 @@ const DIALOG_CLICK_GUARD = 400;
 
 /**
  * 되돌릴 수 없는 동작을 확인하는 팝업 (화면 가운데). 확인하면 true, 취소·Esc·바깥 누르기는 false
- * - 처음 커서는 '취소'에 둔다 → 실수로 버튼을 연달아 누르거나 엔터를 쳐도 실행되지 않음
- * - 브라우저의 <dialog>(showModal)를 써서 뒤 화면은 눌리지 않는다
  * @param {{ title: string, message: string, confirmLabel: string }} options
  * @returns {Promise<boolean>}
  */
-export function confirmDialog({ title, message, confirmLabel }) {
+export async function confirmDialog({ title, message, confirmLabel }) {
+  return (await choiceDialog({ title, content: [el("p", {}, message)], choices: [{ value: true, label: confirmLabel, className: "danger-fill" }] })) ?? false;
+}
+
+/**
+ * 하나를 고르는 팝업. 고른 값, 취소·Esc·바깥 누르기는 null
+ * - 처음 커서는 '취소'에 둔다 → 실수로 버튼을 연달아 누르거나 엔터를 쳐도 실행되지 않음
+ * - 브라우저의 <dialog>(showModal)를 써서 뒤 화면은 눌리지 않는다
+ * @template T
+ * @param {{ title: string, content: Node[], choices: { value: T, label: string, className?: string }[] }} options
+ * @returns {Promise<T | null>}
+ */
+export function choiceDialog({ title, content, choices }) {
   const cancel = el("button", { type: "button", class: "button" }, "취소");
-  const confirm = el("button", { type: "button", class: "button danger-fill" }, confirmLabel);
+  const buttons = choices.map(({ label, className }) => el("button", { type: "button", class: `button ${className ?? ""}`.trim() }, label));
   // 바깥(어두운 배경)을 누른 것과 안쪽을 누른 것을 구분하려고, 내용은 안쪽 상자에 담고 dialog 자체에는 여백을 두지 않는다
   const dialog = el(
     "dialog",
@@ -165,8 +175,8 @@ export function confirmDialog({ title, message, confirmLabel }) {
       "div",
       { class: "dialog-body" },
       el("h2", { id: "confirm-dialog-title" }, title),
-      el("p", {}, message),
-      el("div", { class: "dialog-actions" }, cancel, confirm),
+      ...content,
+      el("div", { class: "dialog-actions" }, cancel, ...buttons),
     ),
   );
   document.body.append(dialog);
@@ -174,7 +184,7 @@ export function confirmDialog({ title, message, confirmLabel }) {
   return new Promise((resolve) => {
     let done = false;
     const openedAt = performance.now();
-    /** @param {boolean} result */
+    /** @param {T | null} result */
     const close = (result) => {
       if (done) return;
       done = true;
@@ -183,14 +193,14 @@ export function confirmDialog({ title, message, confirmLabel }) {
       resolve(result);
     };
 
-    cancel.addEventListener("click", () => close(false));
-    confirm.addEventListener("click", () => close(true));
+    cancel.addEventListener("click", () => close(null));
+    choices.forEach(({ value }, index) => buttons[index]?.addEventListener("click", () => close(value)));
     dialog.addEventListener("cancel", (event) => {
       event.preventDefault(); // Esc: 브라우저가 닫기 전에 우리가 정리
-      close(false);
+      close(null);
     });
     dialog.addEventListener("click", (event) => {
-      if (event.target === dialog && performance.now() - openedAt > DIALOG_CLICK_GUARD) close(false);
+      if (event.target === dialog && performance.now() - openedAt > DIALOG_CLICK_GUARD) close(null);
     });
 
     dialog.showModal();

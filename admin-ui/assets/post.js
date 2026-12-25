@@ -13,6 +13,7 @@
  *   시리즈 칸은 고르는 즉시 저장 (series-box.js, 설계 32)
  *   태그는 체크박스 트리 (하위를 고르면 상위는 자동), 찾기 칸에서 Enter = 새 태그, [+ 하위] = 그 아래 새 태그
  * - 저장 안 한 글은 브라우저에 임시 보관하고, 다시 열면 이어서 쓸지 묻는다 (unsaved.js, 설계 33)
+ * - 다른 곳에서 먼저 저장했으면 칸마다 비교해서 합치거나 묻는다 (stale.js, 설계 33)
  * - 미리보기 접기·펴기는 본문 도구 줄 오른쪽 끝 동그라미 눈 버튼 (설계 16-13)
  */
 import { bindCalloutHelp } from "./callout-help.js";
@@ -41,6 +42,7 @@ import { bindPreviewFollow } from "./preview-follow.js";
 import { bindShortcuts } from "./shortcuts.js";
 import { bindImageUpload, uploadImageFile, waitForUploads } from "./image-upload.js";
 import { createSeriesBox } from "./series-box.js";
+import { askStale, compareFields } from "./stale.js";
 import { translationBadge } from "./translation-badge.js";
 import { clearNotice, confirmDialog, confirmTwice, el, flash, formatDateTime, notify } from "./ui.js";
 import { bindUnsaved, dropUploadMarks } from "./unsaved.js";
@@ -71,6 +73,8 @@ import { bindUnsaved, dropUploadMarks } from "./unsaved.js";
  */
 
 const FIELDS = /** @type {const} */ (["title", "body", "summary", "thumbnail", "tags"]);
+const FIELD_LABELS = { title: "제목", body: "본문", summary: "소개글", thumbnail: "대표 이미지", tags: "태그" };
+const fieldNames = (/** @type {readonly Field[]} */ fields) => fields.map((field) => FIELD_LABELS[field]).join(", ");
 
 // ── 화면 요소 ────────────────────────────────────────
 
@@ -110,7 +114,7 @@ let mode = /** @type {Mode} */ ("new");
 let publishedPost = /** @type {Post | null} */ (null);
 /** 서버에 마지막으로 저장된 값 (편집 중인 쪽: 초안이면 글, 공개 글이면 작업본 또는 공개본) */
 let saved = emptyValues();
-/** 마지막 저장 시각 */
+/** 마지막 저장 시각. 저장할 때 같이 보내서 그 뒤에 다른 곳에서 바뀌었는지 비교한다 (설계 33) */
 let savedAt = /** @type {string | null} */ (null);
 /** 지금 태그 (띄어쓰기·엔터로 완성한 것만. 태그 칸에 치다 만 글자는 넣지 않는다) */
 let tags = /** @type {string[]} */ ([]);
@@ -285,16 +289,17 @@ async function load() {
  * 보낸 그대로인 칸만 서버 값으로 바꾼다. (서버가 공백·태그를 정리한 결과를 보여주기 위해)
  * @param {Post} post
  * @param {PostDraft | null} draft
- * @param {{ overwriteInputs: boolean, sent?: Values }} options
+ * only가 있으면 그 칸만 서버 값으로 바꾼다.
+ * @param {{ overwriteInputs: boolean, sent?: Values, only?: readonly Field[] }} options
  */
-function setFromServer(post, draft, { overwriteInputs, sent }) {
+function setFromServer(post, draft, { overwriteInputs, sent, only }) {
   publishedPost = post.status === "published" ? post : null;
   const source = draft ?? post;
   const next = toValues(source);
   const before = currentValues();
 
   for (const field of FIELDS) {
-    const untouched = overwriteInputs || (sent !== undefined && sameField(before, sent, field));
+    const untouched = overwriteInputs || only?.includes(field) || (sent !== undefined && sameField(before, sent, field));
     if (!untouched) continue;
     if (field === "tags") tags = [...next.tags];
     else inputs[field].value = next[field];
@@ -332,9 +337,19 @@ const unsaved = bindUnsaved({
     const next = restoredValues(item);
     return FIELDS.some((field) => !sameField(next, saved, field));
   },
-  label: (item) => (postId === null && item.values.title ? `저장 안 한 새 글이 있어요 · ${item.values.title}` : "저장 안 한 글이 있어요"),
+  label: (item) => {
+    if (item.replaced) return "겹쳐서 남겨 둔 글이 있어요";
+    return postId === null && item.values.title ? `저장 안 한 새 글이 있어요 · ${item.values.title}` : "저장 안 한 글이 있어요";
+  },
   restore: (item) => {
-    const next = restoredValues(item);
+    let next = restoredValues(item);
+    // 그 사이 다른 곳에서 같은 칸을 고쳤으면 보관할 때의 상태로 돌아간다 → 저장할 때 겹친 것을 알아보고 묻는다
+    const { both } = compareFields(FIELDS, sameField, { opened: item.saved, mine: item.values, theirs: saved });
+    if (both.length > 0 && item.base !== null) {
+      next = { ...item.values, body: dropUploadMarks(item.values.body) };
+      saved = item.saved;
+      savedAt = item.base;
+    }
     for (const field of FIELDS) {
       if (field === "tags") tags = [...next.tags];
       else inputs[field].value = next[field];
@@ -769,18 +784,80 @@ async function run(task) {
   }
 }
 
+/** @param {unknown} error */
+const isStale = (error) => error instanceof ApiError && error.code === "stale";
+
+/**
+ * 다른 곳에서 먼저 저장했을 때: 서버의 글을 다시 읽고 칸마다 비교해서 편집기에 합친다. 저장은 하지 않는다.
+ * 같은 칸을 둘 다 고쳤으면 묻고, 고르지 않은 쪽은 임시 보관에 남긴다
+ * @param {number} id
+ * @returns {Promise<{ keep: boolean, asked: boolean, taken: Field[] }>} keep: 지금 글로 이어 가도 되는지, asked: 물어봤는지, taken: 서버에서 가져온 칸
+ */
+async function catchUp(id) {
+  const { post, draft } = await postsApi.get(id);
+  const source = draft ?? post;
+  const theirs = toValues(source);
+  const mine = currentValues();
+  const { theirs: taken, both } = compareFields(FIELDS, sameField, { opened: saved, mine, theirs });
+  let overwriteInputs = false;
+  if (both.length > 0) {
+    const choice = await askStale({
+      fields: fieldNames(both),
+      savedAt: source.updatedAt,
+      theirLength: charCount(theirs.body),
+      myLength: charCount(mine.body),
+      href: `/posts/edit/${id}`,
+    });
+    if (choice === null) {
+      clearNotice(); // 앞서 뜬 "저장했어요"가 남아 있으면 저장된 줄 알 수 있어서
+      return { keep: false, asked: true, taken: [] };
+    }
+    // 고르지 않은 쪽을 남기지 못하면 덮지 않는다 (알림은 stash가)
+    if (!unsaved.stash(choice === "mine" ? { values: theirs } : {})) return { keep: false, asked: true, taken: [] };
+    overwriteInputs = choice === "theirs";
+  }
+  kind = asKind(post.kind);
+  setFromServer(post, draft, { overwriteInputs, only: taken });
+  useTagNodes(allTagNodes);
+  renderKind();
+  renderTags();
+  renderPreviewNow();
+  if (!overwriteInputs) return { keep: true, asked: both.length > 0, taken };
+  void unsaved.offer();
+  notify("저장된 글을 열었어요. 쓰던 글은 위 줄에서 다시 열 수 있어요", "info");
+  return { keep: false, asked: true, taken: [] };
+}
+
+/** 공개·반영·버리기가 stale이면: 바뀐 내용을 보여 주기만 하고 멈춘다 (못 본 내용을 공개하거나 지우지 않게) @param {number} id @param {() => Promise<void>} task */
+async function runFresh(id, task) {
+  await run(async () => {
+    try {
+      await task();
+    } catch (error) {
+      if (!isStale(error)) throw error;
+      const { keep, asked, taken } = await catchUp(id);
+      if (keep && asked) notify("쓰던 글을 그대로 뒀어요. 저장한 뒤 다시 눌러 주세요", "info");
+      else if (keep) notify(`다른 곳에서 바뀐 ${taken.length > 0 ? `내용을 불러왔어요 (${fieldNames(taken)})` : "상태를 불러왔어요"}. 확인한 뒤 다시 눌러 주세요`, "info");
+    }
+  });
+}
+
 /**
  * 저장. 새 글이면 만들고, 아니면 바뀐 칸만 보낸다. 성공하면(또는 바꿀 게 없으면) true
+ * 다른 곳에서 먼저 저장했으면 합친 뒤 한 번 더 보낸다. 이어서 할 동작이 있을 때(quiet) 가져온 칸이 있으면 false로 멈춘다
  * @param {{ quiet?: boolean }} [options] quiet: 이어서 다른 동작을 할 때 "저장했어요" 알림 생략
  */
 async function save({ quiet = false } = {}) {
   if (!(await waitForUploads())) return false;
   if (postId !== null && !isDirty()) return true;
-  const sent = currentValues();
   const isNew = postId === null;
+  /** 다른 곳에서 가져온 칸 */
+  let taken = /** @type {Field[]} */ ([]);
+  let stopped = false;
 
   const ok = await run(async () => {
     if (postId === null) {
+      const sent = currentValues();
       /** @type {Partial<import("./api.js").NewPostInput>} */
       const input = { ...sent, kind, summary: sent.summary || null, thumbnail: sent.thumbnail || null };
       const post = await postsApi.create(input);
@@ -789,32 +866,51 @@ async function save({ quiet = false } = {}) {
       history.replaceState(null, "", `/posts/edit/${post.id}`);
       setFromServer(post, null, { overwriteInputs: false, sent });
     } else {
-      /** @type {PostPatch} */
-      const patch = {};
-      for (const field of changedFields()) {
-        if (field === "tags") patch.tags = sent.tags;
-        else if (field === "summary" || field === "thumbnail") patch[field] = sent[field] || null;
-        else patch[field] = sent[field];
+      try {
+        await sendChanges(postId);
+      } catch (error) {
+        if (!isStale(error)) throw error;
+        const result = await catchUp(postId);
+        stopped = !result.keep;
+        if (stopped) return;
+        taken = result.taken;
+        // 합쳐 보니 서버와 같으면 보낼 것이 없음 (저장은 됐는데 응답만 끊긴 경우 등)
+        if (isDirty()) await sendChanges(postId);
+        void unsaved.offer();
       }
-      const result = await postsApi.save(postId, patch);
-      if (result.savedTo === "post") setFromServer(result.post, null, { overwriteInputs: false, sent });
-      else if (publishedPost) setFromServer(publishedPost, result.draft, { overwriteInputs: false, sent });
     }
-    if (!quiet) notify("저장했어요", "info");
+    if (taken.length > 0) notify(`다른 곳에서 바꾼 ${fieldNames(taken)}도 함께 저장했어요${quiet ? ". 확인한 뒤 다시 눌러 주세요" : ""}`, "info");
+    else if (!quiet) notify("저장했어요", "info");
   });
-  if (!ok || !isNew || postId === null) return ok;
+  if (!ok || stopped || (quiet && taken.length > 0)) return false;
+  if (!isNew || postId === null) return true;
   // 새 글에서 골라 둔 시리즈. 못 넣었으면 알리고, 이어서 공개하는 것도 멈춤
   const problem = await seriesBox.attach(postId);
   if (problem) notify(`글은 저장했지만 시리즈에 넣지 못했어요. 글 정보에서 다시 골라 주세요: ${problem}`);
   return problem === null;
 }
 
+/** 바뀐 칸만 보내기 @param {number} id */
+async function sendChanges(id) {
+  const sent = currentValues();
+  /** @type {PostPatch} */
+  const patch = {};
+  for (const field of changedFields()) {
+    if (field === "tags") patch.tags = sent.tags;
+    else if (field === "summary" || field === "thumbnail") patch[field] = sent[field] || null;
+    else patch[field] = sent[field];
+  }
+  const result = await postsApi.save(id, patch, savedAt);
+  if (result.savedTo === "post") setFromServer(result.post, null, { overwriteInputs: false, sent });
+  else if (publishedPost) setFromServer(publishedPost, result.draft, { overwriteInputs: false, sent });
+}
+
 /** 공개하기: 저장 안 한 변경이 있으면 먼저 저장 */
 async function publish() {
   if (!(await save({ quiet: true })) || postId === null) return;
   const id = postId;
-  await run(async () => {
-    const post = await postsApi.publish(id);
+  await runFresh(id, async () => {
+    const post = await postsApi.publish(id, savedAt);
     setFromServer(post, null, { overwriteInputs: false, sent: saved });
     notify("공개했어요. 배포하면 공개 사이트에 나가요", "info");
   });
@@ -824,8 +920,8 @@ async function publish() {
 async function applyEdits() {
   if (!(await save({ quiet: true })) || postId === null) return;
   const id = postId;
-  await run(async () => {
-    const post = await postsApi.applyEdits(id);
+  await runFresh(id, async () => {
+    const post = await postsApi.applyEdits(id, savedAt);
     setFromServer(post, null, { overwriteInputs: false, sent: saved });
     notify("수정본을 반영했어요", "info");
   });
@@ -847,8 +943,8 @@ async function discardEdits() {
   if (postId === null || !publishedPost) return;
   const id = postId;
   const post = publishedPost;
-  await run(async () => {
-    await postsApi.discardEdits(id);
+  await runFresh(id, async () => {
+    await postsApi.discardEdits(id, savedAt);
     setFromServer(post, null, { overwriteInputs: true });
     renderPreviewNow();
     notify("수정본을 버렸어요", "info");

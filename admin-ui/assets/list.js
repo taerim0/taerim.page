@@ -278,7 +278,8 @@ async function applyEdits(post) {
   });
   if (!ok) return;
   try {
-    await postsApi.applyEdits(post.id);
+    // 목록에서는 내용을 연 적이 없으므로 비교 없이 가장 최근 수정본을 반영
+    await postsApi.applyEdits(post.id, null);
     notify("수정본을 반영했어요. 배포하면 공개 사이트에 보여요", "info");
     void render();
   } catch (error) {

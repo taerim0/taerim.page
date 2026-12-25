@@ -19,6 +19,7 @@ import { confirmTwice, formatDateTime, notify } from "./ui.js";
  * @property {V} saved 쓰기 시작할 때 서버에 있던 값 (어느 칸을 고쳤는지 알 수 있게)
  * @property {string | null} base 그때의 수정 시각
  * @property {string} [kind] 새 글의 종류
+ * @property {boolean} [replaced] 겹쳤을 때 고르지 않은 쪽 (설계 33-2)
  * @property {number} at 보관한 시각
  */
 
@@ -131,8 +132,8 @@ export function bindUnsaved({ elements, isDirty, snapshot, isUseful, label, rest
   if (navigator.locks) void navigator.locks.request(ownKey, () => new Promise(() => {}));
 
   /** @param {string} key */
-  function keep(key) {
-    const ok = store.write(key, { ...snapshot(), at: Date.now() });
+  function keep(key, item = snapshot()) {
+    const ok = store.write(key, { ...item, at: Date.now() });
     if (!ok && !warned) {
       warned = true;
       notify("이 브라우저에 임시로 보관하지 못했어요. 쓰는 동안 자주 저장해 주세요");
@@ -175,7 +176,8 @@ export function bindUnsaved({ elements, isDirty, snapshot, isUseful, label, rest
         continue;
       }
       if (!isUseful(item)) {
-        store.remove(key);
+        // 고르지 않은 쪽은 아직 저장이 끝나기 전일 수 있어서 남겨 둔다
+        if (!item.replaced) store.remove(key);
         continue;
       }
       offered = key;
@@ -229,6 +231,12 @@ export function bindUnsaved({ elements, isDirty, snapshot, isUseful, label, rest
       ready = true;
       void offer();
     },
+    /**
+     * 겹쳤을 때 고르지 않은 쪽을 남긴다. 알림 줄에는 offer()를 불러야 뜬다
+     * @param {Partial<Unsaved<V>>} [part] 생략하면 지금 편집기 내용 @returns {boolean} 남겼으면 true
+     */
+    stash: (part = {}) => keep(PREFIX + crypto.randomUUID(), { ...snapshot(), ...part, replaced: true }),
+    offer,
     /** 이 창에서 쓰던 것을 버림 (휴지통으로 보낼 때) */
     forget() {
       clearTimeout(timer);

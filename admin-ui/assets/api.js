@@ -120,6 +120,9 @@ async function send(url, init) {
   return data;
 }
 
+/** @param {string | null} base */
+const baseQuery = (base) => (base === null ? "" : `?base=${encodeURIComponent(base)}`);
+
 /**
  * 목록 조건 → 주소 뒤 ?… (태그는 여러 번: ?tag=a&tag=b)
  * @param {ListQuery} query
@@ -154,16 +157,19 @@ export const postsApi = {
   create: (input) => request("POST", "/posts", input),
   /** 종류 바꾸기 (설계 17·27): 바로 바뀜 @param {number} id @param {"post" | "note" | "travel" | "daily"} kind @returns {Promise<Post>} */
   setKind: (id, kind) => request("PUT", `/posts/${id}/kind`, { kind }),
-  /** 보낸 칸만 바뀐다 @param {number} id @param {PostPatch} patch @returns {Promise<SaveResult>} */
-  save: (id, patch) => request("PATCH", `/posts/${id}`, patch),
-  /** @param {number} id @returns {Promise<Post>} */
-  publish: (id) => request("POST", `/posts/${id}/publish`),
+  /**
+   * 보낸 칸만 바뀐다. base(화면이 연 내용의 수정 시각) 뒤에 다른 곳에서 저장했으면 "stale" 오류 (설계 33). 공개·반영·버리기도 같음
+   * @param {number} id @param {PostPatch} patch @param {string | null} base @returns {Promise<SaveResult>}
+   */
+  save: (id, patch, base) => request("PATCH", `/posts/${id}${baseQuery(base)}`, patch),
+  /** @param {number} id @param {string | null} base @returns {Promise<Post>} */
+  publish: (id, base) => request("POST", `/posts/${id}/publish${baseQuery(base)}`),
   /** @param {number} id @returns {Promise<Post>} */
   unpublish: (id) => request("POST", `/posts/${id}/unpublish`),
-  /** @param {number} id @returns {Promise<Post>} */
-  applyEdits: (id) => request("POST", `/posts/${id}/edits/apply`),
-  /** @param {number} id @returns {Promise<null>} */
-  discardEdits: (id) => request("DELETE", `/posts/${id}/edits`),
+  /** @param {number} id @param {string | null} base @returns {Promise<Post>} */
+  applyEdits: (id, base) => request("POST", `/posts/${id}/edits/apply${baseQuery(base)}`),
+  /** @param {number} id @param {string | null} base @returns {Promise<null>} */
+  discardEdits: (id, base) => request("DELETE", `/posts/${id}/edits${baseQuery(base)}`),
   /** 휴지통으로 (되돌릴 수 있음) @param {number} id @returns {Promise<null>} */
   trash: (id) => request("DELETE", `/posts/${id}`),
 };

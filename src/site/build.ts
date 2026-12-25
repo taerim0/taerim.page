@@ -15,6 +15,7 @@ import { compareTagNames } from "../posts/tag-order.ts";
 import { TagTree } from "../posts/tag-tree.ts";
 import { isLifeKind, kindOf, LIFE_KINDS, POST_KINDS } from "../posts/types.ts";
 import type { LifeKind, Post, TagCount, TagParent } from "../posts/types.ts";
+import type { RenderedDocument } from "../markdown/index.ts";
 import type { ImageInfo } from "../images/types.ts";
 import type { PublishedTranslation } from "../translations/types.ts";
 import { formatDate, formatDay, LOCALES, localizedPath, MESSAGES, SOURCE_LOCALE } from "./i18n.ts";
@@ -29,7 +30,7 @@ import type { SearchBodies, SearchIndex, SearchItem } from "./search.ts";
 import type { ArchiveActivity } from "./archive.ts";
 import { ARCHIVE_PATH, activityAnchor, entryPath, NOTES_PATH, pagePath, projectPath, PROJECTS_PATH, SCOPE_PATHS, scopedTagPath, postPath, POSTS_PATH, SEARCH_BODY_PATH, SEARCH_INDEX_PATH, SEARCH_PATH, STATS_PATH, tagPath, TAGS_PATH } from "./paths.ts";
 import { absoluteUrl, archivePage, hasProjectDetail, HOME_PROJECT_COUNT, projectPage, projectsPage, searchPage, tagAllPage, TAG_ALL_POST_COUNT, statsPage, HOME_ACTIVITY_COUNT, HOME_LIFE_COUNT, HOME_NOTE_COUNT, HOME_POST_COUNT, homePage, isProjectUntranslated, lifeListPage, lifePostPage, listPage, notesPage, notFoundPage, postPage, tagsPage, untranslatedPostPage } from "./templates.ts";
-import type { Html, ListBrowse, PostCardData, SiteConfig, TagNav } from "./templates.ts";
+import type { Html, ListBrowse, PostCardData, SiteConfig, TagNav, Pagination } from "./templates.ts";
 
 /** 목록 한 페이지의 글 수 (관리자 목록과 같은 10개) */
 export const SITE_PAGE_SIZE = 10;
@@ -148,6 +149,19 @@ export async function buildSite({ site: baseSite, settings, activities = [], pro
   const koreanTexts = new Map<number, string>();
   let stats: SiteStats | null = null;
   const sortedActivities = [...activities].sort(byNewestActivity);
+  /** 한국어 본문 → HTML·목차. 번역 없는 글·프로젝트는 영어 페이지에도 같은 본문이 나가므로 한 번만 그림 (코드 색칠이 느림) */
+  const koreanDocuments = new Map<string, RenderedDocument>();
+  const renderKorean = (body: string): RenderedDocument => {
+    let document = koreanDocuments.get(body);
+    if (!document) koreanDocuments.set(body, (document = renderDocument(body, { imageSizes })));
+    return document;
+  };
+  /** 글 → 같은 종류 안에서 이전(더 옛날)·다음(더 새) 글 id (설계 15-6·17) */
+  const neighborIds = new Map<number, { prev?: number; next?: number }>();
+  for (const kind of POST_KINDS) {
+    const list = published.filter((post) => kindOf(post) === kind);
+    list.forEach((post, index) => neighborIds.set(post.id, { prev: list[index + 1]?.id, next: list[index - 1]?.id }));
+  }
   /** 노트 탭 왼쪽 카드 (설계 19): 노트만 셈, 해마다 카드 없음 */
   const notesBrowse: ListBrowse = { scope: "notes", total: publishedNotes.length, tags: noteTags, years: [] };
   /** 여행·일상 왼쪽 카드 (설계 29-3): 그 종류만 셈, 해마다 카드 없음 */
@@ -167,14 +181,17 @@ export async function buildSite({ site: baseSite, settings, activities = [], pro
     );
     // 아카이브 (설계 15-5): 글 + 활동을 연 → 월로
     await add(localizedPath(locale, ARCHIVE_PATH), archivePage({ site, locale, years: groupArchive(cardsOf(published), archiveActivities, shownProjects) }));
-    for (const [path, page] of listPages(site, locale, cardsOf(publishedPosts), POSTS_PATH, imageSizes, undefined, undefined, browse)) await add(path, page);
+    for (const [path, page] of paginate(locale, POSTS_PATH, cardsOf(publishedPosts), (posts, pagination) => listPage({ site, locale, posts, pagination, imageSizes, browse }))) await add(path, page);
     // 여행·일상 목록과 태그 페이지 (설계 29-3·29-5): 큰 가로 카드, 10개씩
     for (const kind of LIFE_KINDS) {
       const list = publishedLife.get(kind)!;
-      for (const [path, page] of lifePages(site, locale, kind, cardsOf(list), SCOPE_PATHS[kind], imageSizes, lifeBrowse(kind))) await add(path, page);
+      for (const [path, page] of paginate(locale, SCOPE_PATHS[kind], cardsOf(list), (posts, pagination) => lifeListPage({ site, locale, kind, posts, pagination, imageSizes, browse: lifeBrowse(kind) }))) await add(path, page);
       for (const { name } of lifeTags.get(kind)!) {
         const tagged = list.filter((post) => post.tags.includes(name));
-        for (const [path, page] of lifePages(site, locale, kind, cardsOf(tagged), scopedTagPath(kind, name), imageSizes, lifeBrowse(kind), name, navOf(name, lifeTags.get(kind)!))) await add(path, page);
+        const tagNav = navOf(name, lifeTags.get(kind)!);
+        for (const [path, page] of paginate(locale, scopedTagPath(kind, name), cardsOf(tagged), (posts, pagination) => lifeListPage({ site, locale, kind, posts, pagination, tag: name, tagNav, imageSizes, browse: lifeBrowse(kind) }))) {
+          await add(path, page);
+        }
       }
     }
     // 노트 목록 (설계 17): 한 줄씩, 한 페이지
@@ -184,7 +201,7 @@ export async function buildSite({ site: baseSite, settings, activities = [], pro
     // 프로젝트 상세 (설계 18-7): 본문이 있는 것만. 번역 없음 → 영어 페이지는 한글 그대로, 검색 엔진 제외
     for (const project of shownProjects.filter(hasProjectDetail)) {
       const path = localizedPath(locale, projectPath(project.id));
-      const { html: bodyHtml, toc } = renderDocument(project.body, { imageSizes });
+      const { html: bodyHtml, toc } = renderKorean(project.body);
       const related = publishedTech.filter((post) => post.tags.some((tag) => project.tags.includes(tag))).slice(0, RELATED_COUNT);
       await add(path, projectPage({ site, locale, project, bodyHtml, toc, related: cardsOf(related), imageSizes }));
       if (locale === SOURCE_LOCALE) lastmod.set(path, project.updatedAt);
@@ -196,12 +213,10 @@ export async function buildSite({ site: baseSite, settings, activities = [], pro
     const bodyHtmlOf = new Map<number, string>();
     for (const { post, translation } of localized) {
       const path = localizedPath(locale, entryPath(post));
-      // 이전 = 더 옛날 글(목록에서 다음 칸), 다음 = 더 새 글 (설계 15-6). 같은 종류 안에서만 (설계 17)
-      const sameKind = localized.filter((item) => kindOf(item.post) === kindOf(post));
-      const index = sameKind.findIndex((item) => item.post.id === post.id);
-      const neighbors = { prev: sameKind[index + 1] && cards.get(sameKind[index + 1]!.post.id), next: sameKind[index - 1] && cards.get(sameKind[index - 1]!.post.id) };
+      const { prev, next } = neighborIds.get(post.id)!;
+      const neighbors = { prev: prev === undefined ? undefined : cards.get(prev), next: next === undefined ? undefined : cards.get(next) };
       if (locale === SOURCE_LOCALE) {
-        const { html, toc } = renderDocument(post.body, { imageSizes });
+        const { html, toc } = renderKorean(post.body);
         bodyHtmlOf.set(post.id, html);
         await add(path, (isLifeKind(post.kind) ? lifePostPage : postPage)({ site, post, bodyHtml: html, toc, alternates: localesOf(post.id), neighbors, views: views?.get(post.id) }));
         lastmod.set(path, post.updatedAt);
@@ -212,7 +227,7 @@ export async function buildSite({ site: baseSite, settings, activities = [], pro
         await add(path, (isLifeKind(post.kind) ? lifePostPage : postPage)({ site, locale, post: translated, bodyHtml: html, toc, alternates: localesOf(post.id), neighbors, views: views?.get(post.id) }));
         lastmod.set(path, translation.updatedAt);
       } else {
-        const { html } = renderDocument(post.body, { imageSizes });
+        const { html } = renderKorean(post.body);
         bodyHtmlOf.set(post.id, html);
         await add(path, untranslatedPostPage({ site, locale, post, bodyHtml: html }));
         noindex.add(path);
@@ -253,7 +268,8 @@ export async function buildSite({ site: baseSite, settings, activities = [], pro
     // 탭 안 태그 페이지: 글 /posts/tags/… (10개씩) · 노트 /notes/tags/… · 프로젝트 /projects/tags/…
     for (const { name } of postTags) {
       const tagged = publishedPosts.filter((post) => post.tags.includes(name));
-      for (const [path, page] of listPages(site, locale, cardsOf(tagged), scopedTagPath("posts", name), imageSizes, name, navOf(name, postTags), browse)) await add(path, page);
+      const tagNav = navOf(name, postTags);
+      for (const [path, page] of paginate(locale, scopedTagPath("posts", name), cardsOf(tagged), (posts, pagination) => listPage({ site, locale, posts, pagination, tag: name, tagNav, imageSizes, browse }))) await add(path, page);
     }
     for (const { name } of noteTags) {
       const tagged = publishedNotes.filter((post) => post.tags.includes(name));
@@ -274,7 +290,7 @@ export async function buildSite({ site: baseSite, settings, activities = [], pro
       translatedIds: new Set(translations.filter((t) => publishedTech.some((p) => p.id === t.postId)).map((t) => t.postId)),
       bodyTexts: koreanTexts,
       // 프로젝트 상세 본문 글자 (설계 24): 상세 페이지와 같은 렌더 → HTML 걷어냄
-      projectTexts: new Map(shownProjects.map((project) => [project.id, htmlToText(renderDocument(project.body, { imageSizes }).html, Number.POSITIVE_INFINITY)])),
+      projectTexts: new Map(shownProjects.map((project) => [project.id, htmlToText(renderKorean(project.body).html, Number.POSITIVE_INFINITY)])),
       // 태그 수·순위 (설계 24): 모두 보기 태그 페이지와 같은 셈 (글 + 노트 + 프로젝트)
       tags: allTags,
       today,
@@ -284,7 +300,7 @@ export async function buildSite({ site: baseSite, settings, activities = [], pro
 
     // 검색 (설계 15-7): 페이지 + 검색 파일 둘 (제목·태그·요약 / 본문)
     await add(localizedPath(locale, SEARCH_PATH), searchPage({ site, locale }));
-    const search = searchFiles(locale, cardsOf(publishedTech), bodyHtmlOf, archiveActivities, shownProjects);
+    const search = searchFiles(locale, cardsOf(publishedTech), bodyHtmlOf, archiveActivities, shownProjects, (project) => renderKorean(project.body).html);
     files.set(localizedPath(locale, SEARCH_INDEX_PATH), JSON.stringify(search.index));
     files.set(localizedPath(locale, SEARCH_BODY_PATH), JSON.stringify(search.bodies));
 
@@ -301,7 +317,7 @@ export async function buildSite({ site: baseSite, settings, activities = [], pro
 }
 
 /** 검색 파일 내용: 글(최신 순) 다음 활동(최신 순). 본문은 HTML을 걷어낸 글자 */
-function searchFiles(locale: Locale, cards: PostCardData[], bodyHtmlOf: ReadonlyMap<number, string>, activities: ArchiveActivity[], projects: readonly Project[] = []): { index: SearchIndex; bodies: SearchBodies } {
+function searchFiles(locale: Locale, cards: PostCardData[], bodyHtmlOf: ReadonlyMap<number, string>, activities: ArchiveActivity[], projects: readonly Project[], projectHtml: (project: Project) => string): { index: SearchIndex; bodies: SearchBodies } {
   const korean = (untranslated: boolean) => (untranslated && locale !== SOURCE_LOCALE ? { l: SOURCE_LOCALE, kr: true as const } : {});
   const items: SearchItem[] = [];
   const bodies: string[] = [];
@@ -349,7 +365,7 @@ function searchFiles(locale: Locale, cards: PostCardData[], bodyHtmlOf: Readonly
       s: project.summary ?? "",
       ...(isProjectUntranslated(locale) ? { l: SOURCE_LOCALE, kr: true as const } : {}),
     });
-    bodies.push(detail ? htmlToText(renderDocument(project.body).html) : "");
+    bodies.push(detail ? htmlToText(projectHtml(project)) : "");
   }
   return { index: { items }, bodies: { b: bodies } };
 }
@@ -412,43 +428,12 @@ export function isTechPost(post: { kind?: Post["kind"] }): boolean {
   return !isLifeKind(kindOf(post));
 }
 
-/** 여행·일상 목록을 10개씩 끊어 페이지들을 만든다. 글이 없어도 1페이지는 만든다 */
-function* lifePages(
-  site: SiteConfig,
-  locale: Locale,
-  kind: LifeKind,
-  cards: PostCardData[],
-  listPath: string,
-  imageSizes: ReadonlyMap<string, ImageSize>,
-  browse: ListBrowse,
-  tag?: string,
-  tagNav?: TagNav,
-): Generator<[string, Html]> {
+/** 목록을 10개씩 끊어 [주소, 페이지]들을 만든다. 글이 없어도 1페이지는 만든다 ("아직 글이 없어요") */
+function* paginate(locale: Locale, listPath: string, cards: PostCardData[], render: (posts: PostCardData[], pagination: Pagination) => Html): Generator<[string, Html]> {
   const totalPages = Math.ceil(cards.length / SITE_PAGE_SIZE);
   for (let page = 1; page <= Math.max(totalPages, 1); page++) {
-    const items = cards.slice((page - 1) * SITE_PAGE_SIZE, page * SITE_PAGE_SIZE);
-    yield [localizedPath(locale, pagePath(listPath, page)), lifeListPage({ site, locale, kind, posts: items, pagination: { page, totalPages, listPath }, tag, tagNav, imageSizes, browse })];
-  }
-}
-
-/** 목록을 10개씩 끊어 페이지들을 만든다. 글이 없어도 1페이지는 만든다 ("아직 글이 없어요") */
-function* listPages(
-  site: SiteConfig,
-  locale: Locale,
-  cards: PostCardData[],
-  listPath: string,
-  imageSizes: ReadonlyMap<string, ImageSize>,
-  tag?: string,
-  tagNav?: TagNav,
-  browse?: ListBrowse,
-): Generator<[string, Html]> {
-  const totalPages = Math.ceil(cards.length / SITE_PAGE_SIZE);
-  for (let page = 1; page <= Math.max(totalPages, 1); page++) {
-    const items = cards.slice((page - 1) * SITE_PAGE_SIZE, page * SITE_PAGE_SIZE);
-    yield [
-      localizedPath(locale, pagePath(listPath, page)),
-      listPage({ site, locale, posts: items, pagination: { page, totalPages, listPath }, tag, tagNav, imageSizes, browse }),
-    ];
+    const posts = cards.slice((page - 1) * SITE_PAGE_SIZE, page * SITE_PAGE_SIZE);
+    yield [localizedPath(locale, pagePath(listPath, page)), render(posts, { page, totalPages, listPath })];
   }
 }
 

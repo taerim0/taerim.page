@@ -3,6 +3,7 @@ import type { Context } from "hono";
 import type { EmbedService } from "../embeds/service.ts";
 import type { ActivityService } from "../activities/activities.ts";
 import type { ProjectService } from "../projects/projects.ts";
+import type { SeriesService } from "../series/series.ts";
 import type { SettingsService } from "../settings/settings.ts";
 import type { ImageCleanupService } from "../images/cleanup.ts";
 import type { ImageService } from "../images/service.ts";
@@ -40,6 +41,8 @@ export interface ApiDeps {
   activities?: ActivityService;
   /** 프로젝트 (설계 18). 없으면 프로젝트 API는 503 */
   projects?: ProjectService;
+  /** 시리즈 (설계 32). 없으면 시리즈 API는 503 */
+  series?: SeriesService;
   /** 임베드 카드 정보 (설계 13-9). 없으면 임베드 API는 503 */
   embeds?: EmbedService;
   /** 조회 수 합계 (설계 2-3). 없으면 조회 수 API는 빈 값 */
@@ -56,7 +59,7 @@ export const MAX_BODY_BYTES = 1024 * 1024;
  * 여기서는 요청을 읽어 서비스에 넘기고 결과를 JSON으로 돌려주기만 한다.
  * 실패하면 오류를 던지고, 응답 변환은 app.ts의 오류 처리가 맡는다.
  */
-export function createApiRoutes({ service, render, deploy, images, cleanup, translations, embeds, settings, activities, projects, views }: ApiDeps): Hono<AdminEnv> {
+export function createApiRoutes({ service, render, deploy, images, cleanup, translations, embeds, settings, activities, projects, series, views }: ApiDeps): Hono<AdminEnv> {
   const api = new Hono<AdminEnv>();
 
   // 설정되지 않았을 수 있는 기능들. 그 주소를 부를 때 확인한다 (없으면 503)
@@ -65,6 +68,7 @@ export function createApiRoutes({ service, render, deploy, images, cleanup, tran
   const needSettings = () => requireFeature(settings, "설정 기능이 설정되지 않았어요");
   const needActivities = () => requireFeature(activities, "활동 기능이 설정되지 않았어요");
   const needProjects = () => requireFeature(projects, "프로젝트 기능이 설정되지 않았어요");
+  const needSeries = () => requireFeature(series, "시리즈 기능이 설정되지 않았어요");
   const needEmbeds = () => requireFeature(embeds, "임베드 기능이 설정되지 않았어요");
   const needDeploy = () => requireFeature(deploy, "배포 설정이 없어요 (로컬 개발에서는 배포할 수 없어요)");
 
@@ -244,6 +248,21 @@ export function createApiRoutes({ service, render, deploy, images, cleanup, tran
     await needProjects().purge(idParam(c, "프로젝트를"));
     return c.body(null, 204);
   });
+
+  // ── 시리즈 (설계 32) ─────────────────────────────────
+  // 바꾸는 요청은 바뀐 뒤 전체 목록을 돌려줌 (화면이 다시 읽지 않게)
+  api.get("/series", async (c) => c.json(await needSeries().list()));
+  api.post("/series", async (c) => c.json(await needSeries().create(await readJson(c)), 201));
+  api.put("/series/:id", async (c) => c.json(await needSeries().update(idParam(c, "시리즈를"), await readJson(c))));
+  /** 시리즈만 지움 (글은 그대로) */
+  api.delete("/series/:id", async (c) => {
+    await needSeries().remove(idParam(c, "시리즈를"));
+    return c.body(null, 204);
+  });
+  /** 순서 { ids: [...] }: 그 시리즈에 든 글끼리만 */
+  api.put("/series/:id/order", async (c) => c.json(await needSeries().reorder(idParam(c, "시리즈를"), await readJson(c))));
+  /** 글을 시리즈에 넣기·옮기기 { seriesId }, null이면 빼기 */
+  api.put("/posts/:id/series", async (c) => c.json(await needSeries().setForPost(idParam(c), await readJson(c))));
 
   // ── 임베드 (설계 13-9) ──────────────────────────────
   /**

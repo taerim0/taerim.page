@@ -9,6 +9,7 @@ import { D1ViewsRepository } from "../stats/views.ts";
 import { D1ImageUseSource, ImageCleanupService } from "../images/cleanup.ts";
 import { D1ActivityRepository, ActivityService } from "../activities/activities.ts";
 import { D1ProjectRepository, ProjectService } from "../projects/projects.ts";
+import { D1SeriesRepository, SeriesService } from "../series/series.ts";
 import type { Hono } from "hono";
 import { createAdminApp } from "../admin/app.ts";
 import { accessAuthenticator, denyAllAuthenticator, localDevAuthenticator } from "../admin/auth.ts";
@@ -88,7 +89,8 @@ function chooseDeploy(env: AdminWorkerEnv): DeployTrigger | undefined {
 
 function buildApp(env: AdminWorkerEnv): Hono<AdminEnv> {
   const posts = new D1PostRepository(env.DB);
-  const service = new PostService(posts);
+  const series = new SeriesService(new D1SeriesRepository(env.DB));
+  const service = new PostService(posts, { inSeries: (id) => series.has(id) });
   return createAdminApp({
     service,
     render: renderMarkdown,
@@ -100,6 +102,7 @@ function buildApp(env: AdminWorkerEnv): Hono<AdminEnv> {
     activities: new ActivityService(new D1ActivityRepository(env.DB)),
     // 프로젝트는 Tech 쪽: Life 태그를 붙이면 거절 (설계 27)
     projects: new ProjectService(new D1ProjectRepository(env.DB), { checkTags: (tags) => service.assertTagsOnSide(tags, "tech", "프로젝트") }),
+    series,
     views: new D1ViewsRepository(env.DB),
     // 임베드 카드: 정보는 D1, 대표 그림은 R2(이미지와 같은 버킷), GitHub API는 배포 토큰이 있으면 같이 (요청 한도용)
     embeds: new EmbedService(new D1EmbedRepository(env.DB), { bucket: env.IMAGES, githubToken: env.GITHUB_DEPLOY_TOKEN }),

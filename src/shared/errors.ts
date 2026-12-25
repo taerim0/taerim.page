@@ -36,9 +36,12 @@ export type ActivityField = "date" | "label" | "title" | "body" | "labelEn" | "t
 /** 프로젝트 칸 이름 (설계 18) */
 export type ProjectField = "title" | "summary" | "thumbnail" | "startedOn" | "endedOn" | "status" | "repoUrl" | "siteUrl" | "body" | "tags" | "visible";
 
+/** 시리즈 칸 이름 (설계 32) */
+export type SeriesField = "title" | "titleEn";
+
 /** 칸 하나의 문제 (글·설정·활동 칸) */
 export interface FieldIssue {
-  field: PostField | SettingsField | ActivityField | ProjectField;
+  field: PostField | SettingsField | ActivityField | ProjectField | SeriesField;
   message: string;
 }
 

@@ -1,7 +1,7 @@
 import { ConflictError, NotFoundError, ValidationError } from "../shared/errors.ts";
 import type { PostRepository } from "./repository.ts";
 import { TagTree } from "./tag-tree.ts";
-import { KIND_LABELS, KINDS_OF_SIDE, sideOfKind, SIDE_LABELS, TAG_SIDES } from "./types.ts";
+import { isLifeKind, KIND_LABELS, KINDS_OF_SIDE, sideOfKind, SIDE_LABELS, TAG_SIDES } from "./types.ts";
 import type { Page, Post, PostDraft, PostKind, PostListFilter, PostSummary, Side, SideCounts, TagNode } from "./types.ts";
 import { isAllowedTag, normalizeTag, TAG_CHARS_MESSAGE, validateKind, validatePostInput, validatePostPatch } from "./validation.ts";
 
@@ -9,6 +9,8 @@ import { isAllowedTag, normalizeTag, TAG_CHARS_MESSAGE, validateKind, validatePo
 export interface PostServiceOptions {
   /** 지금 시각. 테스트에서 시각을 고정할 때 바꿔 끼운다. 기본: 실제 시계 */
   now?: () => Date;
+  /** 글이 시리즈에 들어 있는지 (설계 32). 들어 있으면 여행·일상으로 못 바꿈. 없으면 확인 안 함 */
+  inSeries?: (id: number) => Promise<boolean>;
 }
 
 /** 편집 화면에 필요한 것: 글과, 있으면 작업본 */
@@ -32,10 +34,12 @@ export type SaveResult =
 export class PostService {
   readonly #repo: PostRepository;
   readonly #now: () => Date;
+  readonly #inSeries: (id: number) => Promise<boolean>;
 
   constructor(repo: PostRepository, options: PostServiceOptions = {}) {
     this.#repo = repo;
     this.#now = options.now ?? (() => new Date());
+    this.#inSeries = options.inSeries ?? (async () => false);
   }
 
   // ── 조회 ─────────────────────────────────────────────
@@ -214,6 +218,7 @@ export class PostService {
    * 종류 바꾸기 (설계 17·27): 글 · 노트 · 여행. 작업본을 거치지 않고 바로 바뀐다 (공개 사이트는 다음 배포에,
    * 옛 주소는 빌드가 _redirects로 옮김). 수정 시각은 그대로 (내용이 바뀐 게 아니므로)
    * 쪽이 바뀌는 바꾸기(글·노트 ↔ 여행)는 글이나 작업본에 태그가 있으면 ConflictError — 태그를 말없이 옮기거나 떼지 않음
+   * 시리즈에 든 글을 여행·일상으로 바꾸는 것도 마찬가지 (설계 32: 시리즈에는 글과 노트만)
    */
   async setKind(id: number, raw: unknown): Promise<Post> {
     const kind = validateKind(raw);
@@ -226,6 +231,7 @@ export class PostService {
         throw new ConflictError(`태그를 먼저 떼 주세요 — ${SIDE_LABELS[sideOfKind(from)]} 태그는 ${KIND_LABELS[kind]}에 붙일 수 없어요`);
       }
     }
+    if (isLifeKind(kind) && (await this.#inSeries(id))) throw new ConflictError(`먼저 시리즈에서 빼 주세요 — ${KIND_LABELS[kind]}은(는) 시리즈에 넣을 수 없어요`);
     return this.#updateOrThrow(id, { kind });
   }
 

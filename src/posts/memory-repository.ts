@@ -53,6 +53,11 @@ export class MemoryPostRepository implements PostRepository {
     return structuredClone(post);
   }
 
+  async getMany(ids: readonly number[]): Promise<Post[]> {
+    const posts = await Promise.all([...new Set(ids)].sort((a, b) => a - b).map((id) => this.get(id)));
+    return posts.filter((post) => post !== null);
+  }
+
   async list(filter: PostListFilter = {}): Promise<Page<PostSummary>> {
     const page = normalizePage(filter.page);
     const pageSize = normalizePageSize(filter.pageSize);

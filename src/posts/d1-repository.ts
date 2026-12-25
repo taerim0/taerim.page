@@ -125,6 +125,15 @@ export class D1PostRepository implements PostRepository {
     return row ? toPost(row) : null;
   }
 
+  async getMany(ids: readonly number[]): Promise<Post[]> {
+    if (ids.length === 0) return [];
+    const { results } = await this.#db
+      .prepare(`SELECT ${POST_COLUMNS} FROM posts p WHERE p.id IN (SELECT value FROM json_each(?)) AND p.deleted_at IS NULL ORDER BY p.id`)
+      .bind(JSON.stringify(ids))
+      .all<PostRow>();
+    return results.map(toPost);
+  }
+
   async list(filter: PostListFilter = {}): Promise<Page<PostSummary>> {
     const page = normalizePage(filter.page);
     const pageSize = normalizePageSize(filter.pageSize);

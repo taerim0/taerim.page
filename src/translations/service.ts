@@ -128,9 +128,12 @@ export class TranslationService {
 
   /** 목록 표시용: 번역이 하나라도 있는 (휴지통이 아닌) 글들의 상태, 글 id 순 */
   async list(lang: TranslationLang): Promise<TranslationListItem[]> {
+    const summaries = await this.#translations.listSummaries(lang);
+    // 글마다 따로 읽으면 번역이 50개쯤일 때 요청당 쿼리 한도(무료 50개)를 넘으므로 한 번에
+    const posts = new Map((await this.#posts.getMany(summaries.map((summary) => summary.postId))).map((post) => [post.id, post]));
     const items: TranslationListItem[] = [];
-    for (const summary of await this.#translations.listSummaries(lang)) {
-      const post = await this.#posts.get(summary.postId);
+    for (const summary of summaries) {
+      const post = posts.get(summary.postId);
       if (!post) continue;
       const status = translationStatus(await sourceHash(post), summary.publishedSourceHash, summary.draftSourceHash);
       items.push({ postId: summary.postId, ...status });

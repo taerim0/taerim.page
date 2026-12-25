@@ -337,8 +337,15 @@ export class D1ProjectRepository implements ProjectRepository {
   }
 
   async reorder(ids: readonly number[]) {
-    if (ids.length === 0) return;
-    await this.#db.batch(ids.map((id, index) => this.#db.prepare("UPDATE projects SET sort_order = ? WHERE id = ? AND deleted_at IS NULL").bind(index, id)));
+    // 하나씩 고치면 요청당 쿼리 한도(무료 50개)를 넘을 수 있어서 한 문장으로 (json_each의 key = 목록에서의 자리)
+    const json = JSON.stringify(ids);
+    await this.#db
+      .prepare(
+        `UPDATE projects SET sort_order = (SELECT key FROM json_each(?) WHERE value = projects.id)
+         WHERE deleted_at IS NULL AND id IN (SELECT value FROM json_each(?))`,
+      )
+      .bind(json, json)
+      .run();
   }
 
   async setDeleted(id: number, at: string | null) {

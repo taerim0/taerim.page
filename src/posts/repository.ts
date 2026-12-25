@@ -61,6 +61,9 @@ export interface PostRepository {
   /** 글 하나. 없으면(또는 휴지통에 있고 includeTrashed가 아니면) null */
   get(id: number, options?: GetOptions): Promise<Post | null>;
 
+  /** 여러 글을 한 번에 (본문 포함), id 순. 없거나 휴지통에 있는 것은 빠진다 */
+  getMany(ids: readonly number[]): Promise<Post[]>;
+
   /** 조건에 맞는 글 요약 목록을 페이지로 끊어서 돌려준다. */
   list(filter?: PostListFilter): Promise<Page<PostSummary>>;
   /** 상태별 글 수 (휴지통 제외). kinds가 있으면 그 종류들만 (설계 28) */

@@ -6,6 +6,8 @@
  *       필요한 환경 변수: CLOUDFLARE_API_TOKEN(권한: D1 읽기, R2 읽기), CLOUDFLARE_ACCOUNT_ID
  *       DB id·버킷 이름은 wrangler.jsonc의 database_id·bucket_name
  *
+ *       공개 글이 하나도 없으면 멈춘다 (잘못 읽은 빈 사이트를 배포하지 않게). 정말 비었으면 --allow-empty
+ *
  *   ① 공개 글 + 언어별 공개 번역본 읽기 (listPublished)
  *   ② 글(본문·대표 이미지)과 번역본 본문이 쓰는 /images/… 이름 모으기
  *   ③ 그 이미지들의 정보(D1 images)와 파일(R2) 읽기. 없는 이미지는 경고만 하고 계속
@@ -24,6 +26,7 @@ import type { ImageRepository } from "../src/images/repository.ts";
 import { R2ImageStore } from "../src/images/store.ts";
 import type { ImageStore } from "../src/images/store.ts";
 import type { ImageInfo } from "../src/images/types.ts";
+import { mapLimit } from "../src/shared/concurrency.ts";
 import type { D1Database } from "../src/shared/d1.ts";
 import { createD1Http } from "../src/shared/d1-http.ts";
 import { D1PostRepository } from "../src/posts/d1-repository.ts";
@@ -128,16 +131,6 @@ async function openLocal(): Promise<Source> {
   };
 }
 
-/** 공개할 프로젝트 (설계 18). 표가 아직 없으면(원격 마이그레이션 전) 프로젝트 없이 빌드 */
-async function readProjects(source: Source) {
-  try {
-    return (await source.projects.list()).filter((project) => project.visible);
-  } catch (error) {
-    console.warn(`⚠ 프로젝트를 못 읽었어요 → 프로젝트 없이 빌드: ${error instanceof Error ? error.message : String(error)}`);
-    return [];
-  }
-}
-
 /** 글별 조회 수. 조회수 표가 아직 없거나 못 읽어도 빌드는 계속 (숫자만 안 보임) */
 async function readViews(source: Source): Promise<Map<number, number>> {
   try {
@@ -154,6 +147,12 @@ interface Downloaded {
   bytes: Uint8Array;
 }
 
+/** R2 파일 하나. 없으면 null, 받지 못하면 던짐 (→ 그림이 빠진 채 배포되지 않게 빌드가 멈춤) */
+async function readFileBytes(source: Source, name: string): Promise<Uint8Array | null> {
+  const file = await source.files.get(name);
+  return file && new Uint8Array(await new Response(file.body).arrayBuffer());
+}
+
 /** 이미지를 쓰는 글 하나 (한글 글, 번역본은 대표 이미지 없이 본문만) */
 type ImageUser = Pick<Post, "id" | "body" | "thumbnail">;
 
@@ -167,15 +166,11 @@ async function readImages(source: Source, posts: readonly ImageUser[]): Promise<
 
   const downloaded: Downloaded[] = [];
   const missing = new Set(names.filter((name) => !infos.has(name)));
-  const queue = [...infos.values()];
-  const worker = async () => {
-    for (let info = queue.shift(); info; info = queue.shift()) {
-      const file = await source.files.get(info.name);
-      if (!file) missing.add(info.name);
-      else downloaded.push({ info, bytes: new Uint8Array(await new Response(file.body).arrayBuffer()) });
-    }
-  };
-  await Promise.all(Array.from({ length: DOWNLOAD_CONCURRENCY }, worker));
+  await mapLimit([...infos.values()], DOWNLOAD_CONCURRENCY, async (info) => {
+    const bytes = await readFileBytes(source, info.name);
+    if (bytes) downloaded.push({ info, bytes });
+    else missing.add(info.name);
+  });
 
   for (const name of [...missing].sort()) {
     const usedBy = [...new Set(posts.filter((post) => collectImageNames([post]).includes(name)).map((post) => post.id))];
@@ -192,12 +187,12 @@ async function readEmbeds(source: Source, bodies: readonly string[]): Promise<{ 
   const urls = [...new Set(bodies.flatMap((body) => embedUrls(body)))];
   const infos = await source.embeds.getMany(urls);
   const images: { name: string; bytes: Uint8Array }[] = [];
-  for (const info of infos) {
-    if (!info.image) continue;
-    const file = await source.files.get(info.image).catch(() => null);
-    if (file) images.push({ name: info.image, bytes: new Uint8Array(await new Response(file.body).arrayBuffer()) });
-    else console.warn(`⚠ 없는 카드 그림: ${info.image} (${info.url}) → 그림 없이`);
-  }
+  await mapLimit(infos, DOWNLOAD_CONCURRENCY, async ({ image, url }) => {
+    if (!image) return;
+    const bytes = await readFileBytes(source, image);
+    if (bytes) images.push({ name: image, bytes });
+    else console.warn(`⚠ 없는 카드 그림: ${image} (${url}) → 그림 없이`);
+  });
   const saved = new Set(images.map((image) => image.name));
   const views = new Map<string, EmbedView>(
     infos.map((info) => [info.url, { ...info, imageSrc: info.image && saved.has(info.image) ? `/embeds/${info.image}` : null }]),
@@ -239,6 +234,9 @@ async function main(): Promise<void> {
   try {
     // 설계 29: 여행·일상도 나감 (어느 페이지에 넣을지는 buildSite가 정함)
     const posts = await source.posts.listPublished();
+    if (posts.length === 0 && !process.argv.includes("--allow-empty")) {
+      throw new Error("공개 글이 하나도 없어서 멈췄어요 (지금 사이트는 그대로). 정말 비었으면 --allow-empty 를 붙여 주세요");
+    }
     const shownIds = new Set(posts.map((post) => post.id));
     // 번역 언어마다 공개된 번역본 (공개된 한글 글의 것만 쓰는 건 buildSite가 거름)
     const translations: PublishedTranslation[] = [];
@@ -249,7 +247,7 @@ async function main(): Promise<void> {
     const activities = await source.activities.list();
     const activityBodies = activities.flatMap((activity) => [activity.body, activity.bodyEn ?? ""]);
     // 프로젝트 (설계 18·18-7): 공개 카드의 대표 이미지 + 상세 페이지 본문의 이미지도 복사
-    const projects = await readProjects(source);
+    const projects = (await source.projects.list()).filter((project) => project.visible);
     const imageUsers = [
       ...posts,
       ...translations.map((t) => ({ id: t.postId, body: t.body, thumbnail: null })),

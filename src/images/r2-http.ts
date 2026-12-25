@@ -8,28 +8,25 @@
  *
  * 토큰 권한: Workers R2 Storage 읽기. 쓰기(put)는 관리자 Worker(진짜 R2 연결)에서만 한다.
  */
+import { fetchWithRetry } from "../shared/retry.ts";
+import type { RetryOptions } from "../shared/retry.ts";
 import type { R2Bucket, R2ObjectBody } from "./r2.ts";
 
-export interface R2HttpOptions {
+export interface R2HttpOptions extends RetryOptions {
   /** Cloudflare 계정 id */
   accountId: string;
   /** 버킷 이름 (wrangler.jsonc의 bucket_name) */
   bucketName: string;
   /** API 토큰 */
   apiToken: string;
-  /** 테스트에서 바꿔 끼운다. 기본: 전역 fetch */
-  fetch?: typeof fetch;
 }
 
 export function createR2Http(options: R2HttpOptions): R2Bucket {
-  const doFetch = options.fetch ?? ((input, init) => fetch(input, init));
   const base = `https://api.cloudflare.com/client/v4/accounts/${options.accountId}/r2/buckets/${encodeURIComponent(options.bucketName)}/objects/`;
 
   return {
     async get(key: string): Promise<R2ObjectBody | null> {
-      const response = await doFetch(base + encodeURIComponent(key), {
-        headers: { Authorization: `Bearer ${options.apiToken}` },
-      });
+      const response = await fetchWithRetry(base + encodeURIComponent(key), { headers: { Authorization: `Bearer ${options.apiToken}` } }, options);
       if (response.status === 404) return null;
       if (!response.ok) {
         // 실패 응답은 JSON {errors:[{code,message}]}. 토큰 값은 메시지에 넣지 않는다

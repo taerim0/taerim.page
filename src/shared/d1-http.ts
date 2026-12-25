@@ -5,18 +5,19 @@
  *
  * batch(여러 문장을 한 트랜잭션으로)는 지원하지 않는다. 빌드는 읽기만 하고,
  * 조회 수 수집(scripts/collect-views.ts --remote)은 한 문장씩 저장한다.
+ * 잠깐의 실패는 다시 보내므로, 두 번 실행되면 결과가 달라지는 문장은 여기로 보내지 않는다.
  */
 import type { D1Database, D1PreparedStatement, D1Result, D1Value } from "./d1.ts";
+import { fetchWithRetry } from "./retry.ts";
+import type { RetryOptions } from "./retry.ts";
 
-export interface D1HttpOptions {
+export interface D1HttpOptions extends RetryOptions {
   /** Cloudflare 계정 id */
   accountId: string;
   /** D1 데이터베이스 id (wrangler.jsonc의 database_id) */
   databaseId: string;
   /** API 토큰 (권한: 빌드는 D1 읽기면 충분, 조회 수 저장은 D1 편집) */
   apiToken: string;
-  /** 테스트에서 바꿔 끼운다. 기본: 전역 fetch */
-  fetch?: typeof fetch;
 }
 
 /** D1 HTTP API 응답 중 쓰는 칸 */
@@ -27,15 +28,18 @@ interface QueryResponse {
 }
 
 export function createD1Http(options: D1HttpOptions): D1Database {
-  const doFetch = options.fetch ?? ((input, init) => fetch(input, init));
   const url = `https://api.cloudflare.com/client/v4/accounts/${options.accountId}/d1/database/${options.databaseId}/query`;
 
   async function query(sql: string, params: D1Value[]): Promise<D1Result> {
-    const response = await doFetch(url, {
-      method: "POST",
-      headers: { Authorization: `Bearer ${options.apiToken}`, "Content-Type": "application/json" },
-      body: JSON.stringify({ sql, params }),
-    });
+    const response = await fetchWithRetry(
+      url,
+      {
+        method: "POST",
+        headers: { Authorization: `Bearer ${options.apiToken}`, "Content-Type": "application/json" },
+        body: JSON.stringify({ sql, params }),
+      },
+      options,
+    );
     const data = (await response.json().catch(() => null)) as QueryResponse | null;
     if (!response.ok || !data?.success) {
       const detail = data?.errors?.map((e) => `${e.code} ${e.message}`).join(", ") ?? "";

@@ -59,6 +59,15 @@ export const MAX_BODY_BYTES = 1024 * 1024;
 export function createApiRoutes({ service, render, deploy, images, cleanup, translations, embeds, settings, activities, projects, views }: ApiDeps): Hono<AdminEnv> {
   const api = new Hono<AdminEnv>();
 
+  // 설정되지 않았을 수 있는 기능들. 그 주소를 부를 때 확인한다 (없으면 503)
+  const needCleanup = () => requireFeature(cleanup, "이미지 저장소 설정이 없어요");
+  const needTranslations = () => requireFeature(translations, "번역 기능이 설정되지 않았어요");
+  const needSettings = () => requireFeature(settings, "설정 기능이 설정되지 않았어요");
+  const needActivities = () => requireFeature(activities, "활동 기능이 설정되지 않았어요");
+  const needProjects = () => requireFeature(projects, "프로젝트 기능이 설정되지 않았어요");
+  const needEmbeds = () => requireFeature(embeds, "임베드 기능이 설정되지 않았어요");
+  const needDeploy = () => requireFeature(deploy, "배포 설정이 없어요 (로컬 개발에서는 배포할 수 없어요)");
+
   // ── 글 ─────────────────────────────────────────────
   api.get("/posts", async (c) => {
     const filter = parseListQuery(new URL(c.req.url).searchParams);
@@ -165,7 +174,7 @@ export function createApiRoutes({ service, render, deploy, images, cleanup, tran
 
   // ── 이미지 정리 (설계 11-16) ────────────────────────
   /** 모든 이미지 + 쓰는 곳 + 지울 수 있는지 */
-  api.get("/images", async (c) => c.json({ images: await requireCleanup(cleanup).list() }));
+  api.get("/images", async (c) => c.json({ images: await needCleanup().list() }));
   /** 고른 이미지 지우기. 서버가 쓰임을 다시 확인해서 지울 수 없는 건 kept로 */
   api.post("/images/delete", async (c) => {
     const body = (await readJson(c)) as { names?: unknown } | null;
@@ -173,66 +182,66 @@ export function createApiRoutes({ service, render, deploy, images, cleanup, tran
     if (!Array.isArray(names) || names.length === 0 || names.length > 500 || !names.every((n) => typeof n === "string")) {
       throw new HttpError("bad_request", "지울 이미지 이름(names)을 1~500개 보내 주세요");
     }
-    return c.json(await requireCleanup(cleanup).delete(names));
+    return c.json(await needCleanup().delete(names));
   });
 
   // ── 번역 (설계 12-9) ────────────────────────────────
   /** 목록 표시용: 번역이 있는 글들의 상태 */
-  api.get("/translations/:lang", async (c) => c.json(await requireTranslations(translations).list(langParam(c))));
+  api.get("/translations/:lang", async (c) => c.json(await needTranslations().list(langParam(c))));
 
   const translation = "/posts/:id/translations/:lang";
-  api.get(translation, async (c) => c.json(await requireTranslations(translations).get(idParam(c), langParam(c))));
+  api.get(translation, async (c) => c.json(await needTranslations().get(idParam(c), langParam(c))));
   /** LLM 번역 → 초안 (오래 걸릴 수 있음) */
   api.post(`${translation}/generate`, async (c) => {
-    return c.json(await requireTranslations(translations).generate(idParam(c), langParam(c)));
+    return c.json(await needTranslations().generate(idParam(c), langParam(c)));
   });
   api.patch(`${translation}/draft`, async (c) => {
     const [id, lang] = [idParam(c), langParam(c)];
-    return c.json(await requireTranslations(translations).saveDraft(id, lang, await readJson(c)));
+    return c.json(await needTranslations().saveDraft(id, lang, await readJson(c)));
   });
   api.delete(`${translation}/draft`, async (c) => {
-    await requireTranslations(translations).deleteDraft(idParam(c), langParam(c));
+    await needTranslations().deleteDraft(idParam(c), langParam(c));
     return c.body(null, 204);
   });
-  api.post(`${translation}/publish`, async (c) => c.json(await requireTranslations(translations).publish(idParam(c), langParam(c))));
+  api.post(`${translation}/publish`, async (c) => c.json(await needTranslations().publish(idParam(c), langParam(c))));
   api.post(`${translation}/unpublish`, async (c) => {
-    return c.json(await requireTranslations(translations).unpublish(idParam(c), langParam(c)));
+    return c.json(await needTranslations().unpublish(idParam(c), langParam(c)));
   });
 
   // ── 사이트 설정 (설계 15-3) ──────────────────────────
-  api.get("/settings", async (c) => c.json(await requireSettings(settings).get()));
+  api.get("/settings", async (c) => c.json(await needSettings().get()));
   /** 통째로 저장 (칸별 오류는 400). 공개 사이트는 배포해야 바뀜 */
-  api.put("/settings", async (c) => c.json(await requireSettings(settings).save(await readJson(c))));
+  api.put("/settings", async (c) => c.json(await needSettings().save(await readJson(c))));
 
   // ── 활동 (설계 15-5) ────────────────────────────────
-  api.get("/activities", async (c) => c.json(await requireActivities(activities).list()));
-  api.post("/activities", async (c) => c.json(await requireActivities(activities).create(await readJson(c)), 201));
-  api.get("/activities/:id", async (c) => c.json(await requireActivities(activities).get(activityIdParam(c))));
-  api.put("/activities/:id", async (c) => c.json(await requireActivities(activities).update(activityIdParam(c), await readJson(c))));
+  api.get("/activities", async (c) => c.json(await needActivities().list()));
+  api.post("/activities", async (c) => c.json(await needActivities().create(await readJson(c)), 201));
+  api.get("/activities/:id", async (c) => c.json(await needActivities().get(idParam(c, "활동을"))));
+  api.put("/activities/:id", async (c) => c.json(await needActivities().update(idParam(c, "활동을"), await readJson(c))));
   api.delete("/activities/:id", async (c) => {
-    await requireActivities(activities).delete(activityIdParam(c));
+    await needActivities().delete(idParam(c, "활동을"));
     return c.body(null, 204);
   });
 
   // ── 프로젝트 (설계 18) ──────────────────────────────
   /** 목록 (보이는 순서). ?deleted=1이면 휴지통(지운 것, 최근 순) */
-  api.get("/projects", async (c) => c.json(await requireProjects(projects).list({ deleted: c.req.query("deleted") === "1" })));
-  api.post("/projects", async (c) => c.json(await requireProjects(projects).create(await readJson(c)), 201));
+  api.get("/projects", async (c) => c.json(await needProjects().list({ deleted: c.req.query("deleted") === "1" })));
+  api.post("/projects", async (c) => c.json(await needProjects().create(await readJson(c)), 201));
   /** 순서 바꾸기 { ids: [...] } → 새 목록 */
-  api.put("/projects/order", async (c) => c.json(await requireProjects(projects).reorder(await readJson(c))));
-  api.get("/projects/:id", async (c) => c.json(await requireProjects(projects).get(projectIdParam(c))));
-  api.put("/projects/:id", async (c) => c.json(await requireProjects(projects).update(projectIdParam(c), await readJson(c))));
+  api.put("/projects/order", async (c) => c.json(await needProjects().reorder(await readJson(c))));
+  api.get("/projects/:id", async (c) => c.json(await needProjects().get(idParam(c, "프로젝트를"))));
+  api.put("/projects/:id", async (c) => c.json(await needProjects().update(idParam(c, "프로젝트를"), await readJson(c))));
   /** 본문만 저장 { body } (설계 18-7 본문 편집 화면) */
-  api.put("/projects/:id/body", async (c) => c.json(await requireProjects(projects).updateBody(projectIdParam(c), await readJson(c))));
+  api.put("/projects/:id/body", async (c) => c.json(await needProjects().updateBody(idParam(c, "프로젝트를"), await readJson(c))));
   /** 휴지통으로 */
   api.delete("/projects/:id", async (c) => {
-    await requireProjects(projects).remove(projectIdParam(c));
+    await needProjects().remove(idParam(c, "프로젝트를"));
     return c.body(null, 204);
   });
-  api.post("/projects/:id/restore", async (c) => c.json(await requireProjects(projects).restore(projectIdParam(c))));
+  api.post("/projects/:id/restore", async (c) => c.json(await needProjects().restore(idParam(c, "프로젝트를"))));
   /** 완전 삭제 (휴지통에 있는 것만) */
   api.delete("/projects/:id/purge", async (c) => {
-    await requireProjects(projects).purge(projectIdParam(c));
+    await needProjects().purge(idParam(c, "프로젝트를"));
     return c.body(null, 204);
   });
 
@@ -242,7 +251,7 @@ export function createApiRoutes({ service, render, deploy, images, cleanup, tran
    * 외부 요청·저장이 일어나므로 GET이 아니라 POST (GET은 출처 확인을 거치지 않아 다른 사이트가 부를 수 있음)
    */
   api.post("/embeds", async (c) => {
-    if (!embeds) throw new HttpError("unavailable", "임베드 기능이 설정되지 않았어요");
+    const embeds = needEmbeds();
     const body = (await readJson(c)) as { url?: unknown } | null;
     const info = await embeds.get(typeof body?.url === "string" ? body.url : "");
     if (!info) throw new HttpError("not_found", "임베드할 수 없는 주소예요 (http·https만)");
@@ -252,53 +261,20 @@ export function createApiRoutes({ service, render, deploy, images, cleanup, tran
   // ── 배포 ────────────────────────────────────────────
   /** 공개 사이트 배포 요청 → 202 (빌드·배포는 GitHub Actions에서 따로 진행) */
   api.post("/deploy", async (c) => {
-    await requireDeploy(deploy).request().catch(toHttpError);
+    await needDeploy().request().catch(toHttpError);
     return c.json({ requested: true }, 202);
   });
 
   /** 가장 최근 배포 상태 (한 번도 없으면 { run: null }) */
-  api.get("/deploy", async (c) => c.json({ run: await requireDeploy(deploy).latest().catch(toHttpError) }));
+  api.get("/deploy", async (c) => c.json({ run: await needDeploy().latest().catch(toHttpError) }));
 
   return api;
 }
 
-function requireCleanup(cleanup: ImageCleanupService | undefined): ImageCleanupService {
-  if (!cleanup) throw new HttpError("unavailable", "이미지 저장소 설정이 없어요");
-  return cleanup;
-}
-
-function requireActivities(activities: ActivityService | undefined): ActivityService {
-  if (!activities) throw new HttpError("unavailable", "활동 기능이 설정되지 않았어요");
-  return activities;
-}
-
-/** 주소의 활동 :id. 숫자가 아니면 404 */
-function activityIdParam(c: Context<AdminEnv>): number {
-  const raw = c.req.param("id") ?? "";
-  if (!/^[1-9]\d*$/.test(raw) || !Number.isSafeInteger(Number(raw))) throw new HttpError("not_found", "활동을 찾을 수 없어요");
-  return Number(raw);
-}
-
-function requireProjects(projects: ProjectService | undefined): ProjectService {
-  if (!projects) throw new HttpError("unavailable", "프로젝트 기능이 설정되지 않았어요");
-  return projects;
-}
-
-/** 주소의 프로젝트 :id. 숫자가 아니면 404 */
-function projectIdParam(c: Context<AdminEnv>): number {
-  const raw = c.req.param("id") ?? "";
-  if (!/^[1-9]\d*$/.test(raw) || !Number.isSafeInteger(Number(raw))) throw new HttpError("not_found", "프로젝트를 찾을 수 없어요");
-  return Number(raw);
-}
-
-function requireSettings(settings: SettingsService | undefined): SettingsService {
-  if (!settings) throw new HttpError("unavailable", "설정 기능이 설정되지 않았어요");
-  return settings;
-}
-
-function requireTranslations(translations: TranslationService | undefined): TranslationService {
-  if (!translations) throw new HttpError("unavailable", "번역 기능이 설정되지 않았어요");
-  return translations;
+/** 설정된 기능만 돌려준다. 없으면 503 */
+function requireFeature<T>(feature: T | undefined, message: string): T {
+  if (feature === undefined) throw new HttpError("unavailable", message);
+  return feature;
 }
 
 /** 주소의 :lang. 지원하는 언어가 아니면 404 */
@@ -308,11 +284,6 @@ function langParam(c: Context<AdminEnv>): TranslationLang {
   return raw;
 }
 
-function requireDeploy(deploy: DeployTrigger | undefined): DeployTrigger {
-  if (!deploy) throw new HttpError("unavailable", "배포 설정이 없어요 (로컬 개발에서는 배포할 수 없어요)");
-  return deploy;
-}
-
 /** GitHub 쪽 실패는 502로. 그 밖(버그)은 그대로 던져 500 + 로그 */
 function toHttpError(error: unknown): never {
   if (error instanceof DeployError) throw new HttpError("bad_gateway", error.message);
@@ -320,14 +291,13 @@ function toHttpError(error: unknown): never {
 }
 
 /**
- * 주소의 :id. 1 이상의 정수가 아니면 404 (없는 글과 같게 취급)
+ * 주소의 :id. 1 이상의 정수가 아니면 404 (없는 것과 같게 취급)
  * 예) /posts/42 → 42, /posts/abc → 404
+ * @param target 오류 문구에 쓸 이름 (조사까지)
  */
-function idParam(c: Context<AdminEnv>): number {
+function idParam(c: Context<AdminEnv>, target = "글을"): number {
   const raw = c.req.param("id") ?? "";
-  if (!/^[1-9]\d*$/.test(raw) || !Number.isSafeInteger(Number(raw))) {
-    throw new HttpError("not_found", "글을 찾을 수 없어요");
-  }
+  if (!/^[1-9]\d*$/.test(raw) || !Number.isSafeInteger(Number(raw))) throw new HttpError("not_found", `${target} 찾을 수 없어요`);
   return Number(raw);
 }
 

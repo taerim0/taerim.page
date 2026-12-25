@@ -621,6 +621,18 @@ span.tag-caret { cursor: default; }
 .tag-child-input { width: 100%; padding: 4px 8px; border: 1px solid var(--accent); border-radius: 6px; font: inherit; font-size: .92em; }
 .tag-pick-empty { padding: 8px 12px; }
 @media (hover: none) { .tag-add-child { visibility: visible; } }
+/* 시리즈 (설계 32) */
+.series-form { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
+.series-buttons { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.series-form .series-buttons { margin-top: 0; }
+.series-buttons .button { font-size: .85em; }
+.series-list { max-height: 260px; margin: 8px 0 0; padding: 4px 0; overflow-y: auto; border: 1px solid var(--line-soft); border-radius: 10px; list-style: none; counter-reset: series; font-size: .92em; }
+.series-list li { display: flex; align-items: center; gap: 6px; padding: 4px 10px; counter-increment: series; }
+.series-list li::before { content: counter(series); flex: none; min-width: 1.4em; color: var(--muted); font-variant-numeric: tabular-nums; }
+.series-list .is-current .series-row-title { color: var(--accent); font-weight: 600; }
+.series-row-title { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.series-row-status { flex: none; font-size: .85em; }
+.series-list .project-move { flex: none; width: 32px; height: 28px; }
 /* 번역 편집 (설계 16-14): [AI 번역] — 나중에 옵션 팝업을 띄울 자리 */
 .ai-button { border-color: var(--accent); color: var(--accent); font-weight: 600; }
 .with-card .preview-head { background: var(--bg); }

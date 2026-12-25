@@ -295,6 +295,24 @@ export const projectsApi = {
   purge: (id) => request("DELETE", `/projects/${id}/purge`),
 };
 
+/** @typedef {import("../../src/series/series.ts").Series} Series */
+
+/** 시리즈 (설계 32). 바꾸는 요청은 바뀐 뒤 전체 목록을 돌려준다 */
+export const seriesApi = {
+  /** 만든 순서, 글은 시리즈 순서대로 @returns {Promise<Series[]>} */
+  list: () => request("GET", "/series"),
+  /** @param {{ title: string }} input @returns {Promise<Series>} */
+  create: (input) => request("POST", "/series", input),
+  /** 이름 @param {number} id @param {{ title: string, titleEn: string }} input @returns {Promise<Series[]>} */
+  update: (id, input) => request("PUT", `/series/${id}`, input),
+  /** 시리즈만 지움 (글은 그대로) @param {number} id @returns {Promise<null>} */
+  remove: (id) => request("DELETE", `/series/${id}`),
+  /** 넣기(맨 뒤)·옮기기, null이면 빼기 @param {number} postId @param {number | null} seriesId @returns {Promise<Series[]>} */
+  setForPost: (postId, seriesId) => request("PUT", `/posts/${postId}/series`, { seriesId }),
+  /** @param {number} id @param {number[]} ids @returns {Promise<Series[]>} */
+  reorder: (id, ids) => request("PUT", `/series/${id}/order`, { ids }),
+};
+
 /** 임베드 카드 정보 (설계 13-9). 임베드 대상이 아니면 ApiError(not_found) */
 export const embedsApi = {
   /** @param {string} url @returns {Promise<import("../../src/embeds/types.ts").EmbedInfo>} */

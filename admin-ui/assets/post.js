@@ -10,6 +10,7 @@
  * - 글자 수는 서버와 같은 방식(charCount)으로 세고, 제한값은 서버(GET /api/limits)에서 받는다
  * - 설계 16-12: 메인은 제목·본문·미리보기. 대표 이미지·소개글·태그는 [글 정보] 팝업(<dialog>)
  *   팝업의 칸이 곧 편집 화면 값 — 열 때 기억해 두고 [취소]·Esc면 되돌림, [적용]은 닫기만. 저장은 아래 [저장]
+ *   시리즈 칸은 고르는 즉시 저장 (series-box.js, 설계 32)
  *   태그는 체크박스 트리 (하위를 고르면 상위는 자동), 찾기 칸에서 Enter = 새 태그, [+ 하위] = 그 아래 새 태그
  * - 미리보기 접기·펴기는 본문 도구 줄 오른쪽 끝 동그라미 눈 버튼 (설계 16-13)
  */
@@ -22,6 +23,7 @@ import {
   findImageNames,
   IMAGE_PATH_PREFIX,
   isAllowedTag,
+  isLifeKind,
   KIND_LABELS,
   normalizeTag,
   normalizeTags,
@@ -37,6 +39,7 @@ import { bindIndent } from "./indent.js";
 import { bindPreviewFollow } from "./preview-follow.js";
 import { bindShortcuts } from "./shortcuts.js";
 import { bindImageUpload, uploadImageFile, waitForUploads } from "./image-upload.js";
+import { createSeriesBox } from "./series-box.js";
 import { translationBadge } from "./translation-badge.js";
 import { clearNotice, confirmDialog, el, flash, formatDateTime, notify } from "./ui.js";
 
@@ -185,19 +188,26 @@ function renderKind() {
   pill.textContent = KIND_LABELS[kind];
   const side = sideOfKind(kind);
   const locked = tags.length > 0;
+  const inSeries = seriesBox.isIn(); // 시리즈에는 글과 노트만 (설계 32, 서버도 거절함)
   for (const radio of /** @type {NodeListOf<HTMLInputElement>} */ (document.querySelectorAll('input[name="kind"]'))) {
     radio.checked = radio.value === kind;
-    radio.disabled = locked && sideOfKind(asKind(radio.value)) !== side;
+    const next = asKind(radio.value);
+    radio.disabled = (locked && sideOfKind(next) !== side) || (inSeries && isLifeKind(next));
   }
   const note = $("kind-side-note");
   const other = side === "tech" ? "life" : "tech";
-  note.hidden = !locked;
-  note.textContent = locked ? `${SIDE_LABELS[other]}로 바꾸려면 태그를 먼저 떼 주세요 (${SIDE_LABELS[side]} 태그 ${tags.length}개)` : "";
+  const reasons = [locked && `태그를 먼저 떼 주세요 (${SIDE_LABELS[side]} 태그 ${tags.length}개)`, inSeries && "시리즈에서 먼저 빼 주세요"].filter(Boolean);
+  note.hidden = reasons.length === 0;
+  note.textContent = reasons.length > 0 ? `${SIDE_LABELS[other]}로 바꾸려면 ${reasons.join(" · ")}` : "";
   $("kind-help").textContent =
     postId === null ? "저장할 때 이 종류로 만들어요." : publishedPost ? `공개 주소: ${publicPath(postId)} — 바꾸면 다음 배포부터 새 주소, 옛 주소는 자동으로 옮겨 줘요.` : "고르면 바로 바뀌어요.";
   $("tag-side-label").textContent = `· ${SIDE_LABELS[side]} 태그만`;
   tagSearch.placeholder = `찾기 · 없는 이름이면 Enter로 새 ${SIDE_LABELS[side]} 태그`;
+  seriesBox.render();
 }
+
+/** 글 정보 팝업의 시리즈 칸 */
+const seriesBox = createSeriesBox({ postId: () => postId, kind: () => kind, onChange: () => renderKind() });
 
 /** 팝업에서 종류를 고름: 새 글이면 기억만, 있는 글이면 바로 서버에 (공개 글은 한 번 더 확인) @param {Kind} next */
 async function chooseKind(next) {
@@ -716,8 +726,9 @@ async function save({ quiet = false } = {}) {
   if (!(await waitForUploads())) return false;
   if (postId !== null && !isDirty()) return true;
   const sent = currentValues();
+  const isNew = postId === null;
 
-  return run(async () => {
+  const ok = await run(async () => {
     if (postId === null) {
       /** @type {Partial<import("./api.js").NewPostInput>} */
       const input = { ...sent, kind, summary: sent.summary || null, thumbnail: sent.thumbnail || null };
@@ -740,6 +751,11 @@ async function save({ quiet = false } = {}) {
     }
     if (!quiet) notify("저장했어요", "info");
   });
+  if (!ok || !isNew || postId === null) return ok;
+  // 새 글에서 골라 둔 시리즈. 못 넣었으면 알리고, 이어서 공개하는 것도 멈춤
+  const problem = await seriesBox.attach(postId);
+  if (problem) notify(`글은 저장했지만 시리즈에 넣지 못했어요. 글 정보에서 다시 골라 주세요: ${problem}`);
+  return problem === null;
 }
 
 /** 공개하기: 저장 안 한 변경이 있으면 먼저 저장 */
@@ -930,14 +946,14 @@ window.addEventListener("beforeunload", (event) => {
 // ── 글 정보 팝업 (설계 16-12) ───────────────────────────
 
 /** 팝업을 열 때의 값 ([취소]·Esc면 이 값으로 되돌림) */
-let metaSnapshot = /** @type {{ summary: string, thumbnail: string, tags: string[], kind: Kind } | null} */ (null);
+let metaSnapshot = /** @type {{ summary: string, thumbnail: string, tags: string[], kind: Kind, series: number | null } | null} */ (null);
 /** 팝업을 연 한 번. 취소한 뒤에 끝난 업로드는 버린다 */
 let metaSession = { cancelled: false };
 
 /** @param {{ keepErrors?: boolean }} [options] */
 function openMeta(options = {}) {
   if (metaDialog.open) return;
-  metaSnapshot = { summary: inputs.summary.value, thumbnail: inputs.thumbnail.value, tags: [...tags], kind };
+  metaSnapshot = { summary: inputs.summary.value, thumbnail: inputs.thumbnail.value, tags: [...tags], kind, series: seriesBox.getPending() };
   metaSession = { cancelled: false };
   if (!options.keepErrors) {
     for (const field of /** @type {const} */ (["summary", "thumbnail", "tags"])) clearErrors(field);
@@ -948,6 +964,7 @@ function openMeta(options = {}) {
   renderTags();
   renderKind();
   metaDialog.showModal();
+  void seriesBox.open();
   inputs.summary.focus();
 }
 
@@ -958,9 +975,10 @@ function cancelMeta() {
     inputs.summary.value = metaSnapshot.summary;
     inputs.thumbnail.value = metaSnapshot.thumbnail;
     tags = metaSnapshot.tags;
-    // 새 글의 종류는 화면에만 있어서 같이 되돌림 (있는 글은 고를 때 이미 서버에 저장)
+    // 새 글의 종류·시리즈는 화면에만 있어서 같이 되돌림 (있는 글은 고를 때 이미 서버에 저장)
     if (postId === null) {
       kind = metaSnapshot.kind;
+      seriesBox.setPending(metaSnapshot.series);
       useTagNodes(allTagNodes);
     }
     metaSnapshot = null;

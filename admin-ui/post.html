@@ -171,6 +171,27 @@
                 <span class="count" data-count-for="tags"></span>
               </div>
             </section>
+
+            <!-- 시리즈 (설계 32): 고르기·순서·이름 모두 바로 저장 (series-box.js). 새 글은 처음 저장할 때 -->
+            <section class="meta-section" aria-labelledby="meta-series-title">
+              <h3 id="meta-series-title">시리즈</h3>
+              <select id="series-select" class="meta-input" aria-labelledby="meta-series-title" disabled></select>
+              <p id="series-kind-note" class="muted kind-help" hidden>글과 노트만 넣을 수 있어요.</p>
+              <div id="series-form" class="series-form" hidden>
+                <input id="series-title" class="meta-input" type="text" placeholder="시리즈 이름" aria-label="시리즈 이름" autocomplete="off">
+                <input id="series-title-en" class="meta-input" type="text" placeholder="영어 이름 (비우면 한국어 이름 그대로)" aria-label="시리즈 영어 이름" autocomplete="off">
+                <div class="series-buttons">
+                  <button id="series-form-save" class="button" type="button">만들기</button>
+                  <button id="series-form-cancel" class="button" type="button">취소</button>
+                </div>
+              </div>
+              <ol id="series-list" class="series-list" hidden></ol>
+              <div id="series-tools" class="series-buttons" hidden>
+                <button id="series-rename" class="button" type="button">이름 고치기</button>
+                <button id="series-remove" class="button link-danger" type="button">시리즈 지우기</button>
+              </div>
+              <p id="series-error" class="field-error" role="alert"></p>
+            </section>
           </div>
           <div class="meta-actions">
             <button id="meta-cancel" class="button" type="button">취소</button>

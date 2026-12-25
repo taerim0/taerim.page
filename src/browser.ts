@@ -22,5 +22,5 @@ export { createBlockPreview } from "./markdown/blocks.ts";
 export { embedUrls, renderMarkdown, renderPreview, setCodeHighlighter, setEmbedResolver, setMathRenderer } from "./markdown/index.ts";
 export { charCount, isAllowedTag, normalizeTag, normalizeTags, TAG_CHARS_MESSAGE } from "./posts/validation.ts";
 export { TagTree } from "./posts/tag-tree.ts";
-export { KIND_LABELS, kindOf, KINDS_OF_SIDE, POST_KINDS, sideOfKind, SIDE_LABELS } from "./posts/types.ts";
+export { isLifeKind, KIND_LABELS, kindOf, KINDS_OF_SIDE, POST_KINDS, sideOfKind, SIDE_LABELS } from "./posts/types.ts";
 export { entryPath } from "./site/paths.ts";

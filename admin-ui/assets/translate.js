@@ -13,7 +13,7 @@ import { ApiError, getLimits, postsApi, translationsApi } from "./api.js";
 import { bindCodeCopy, loadEmbedsFor, loadHighlighterFor, loadMathFor } from "./code-blocks.js";
 import { bindIndent } from "./indent.js";
 import { bindShortcuts } from "./shortcuts.js";
-import { bindImageUpload } from "./image-upload.js";
+import { bindImageUpload, waitForUploads } from "./image-upload.js";
 import { charCount, renderMarkdown } from "./lib.js";
 import { clearNotice, formatDateTime, notify } from "./ui.js";
 
@@ -346,6 +346,7 @@ async function run(task) {
 
 /** 초안에 저장 (세 칸 통째로). 바꿀 게 없으면 true @param {{ quiet?: boolean }} [options] */
 async function save({ quiet = false } = {}) {
+  if (!(await waitForUploads())) return false;
   if (!isDirty()) return true;
   const sent = currentValues();
   return run(async () => {

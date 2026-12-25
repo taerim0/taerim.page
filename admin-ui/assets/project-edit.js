@@ -12,7 +12,7 @@
 import { ApiError, listTags, projectsApi } from "./api.js";
 import { bindCalloutHelp } from "./callout-help.js";
 import { bindCodeCopy, loadEmbedsFor, loadHighlighterFor, loadMathFor } from "./code-blocks.js";
-import { bindImageUpload, uploadImageFile } from "./image-upload.js";
+import { bindImageUpload, uploadImageFile, waitForUploads } from "./image-upload.js";
 import { bindIndent } from "./indent.js";
 import { charCount, normalizeTag, renderMarkdown } from "./lib.js";
 import { cardTarget, clampCardTags, isImageUrl, projectCard, STATUS_NAMES } from "./project-card.js";
@@ -346,7 +346,7 @@ function showError(error, fallback) {
 }
 
 async function save() {
-  if (busy || saveButton.disabled) return;
+  if (busy || saveButton.disabled || !(await waitForUploads()) || busy || saveButton.disabled) return;
   busy = true;
   refresh();
   clearErrors();

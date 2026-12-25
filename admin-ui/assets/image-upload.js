@@ -16,6 +16,25 @@ import { notify } from "./ui.js";
 /** 자리 표시 번호 (화면을 연 동안 겹치지 않게) */
 let nextId = 1;
 
+/** 본문에 올리는 중인 이미지 수, 실패한 수 (화면의 모든 본문 칸 합쳐서) */
+let pending = 0;
+let failed = 0;
+/** 다 올라가기를 기다리는 곳 @type {(() => void)[]} */
+const waiting = [];
+
+/**
+ * 저장하기 전에: 올리는 중인 본문 이미지가 있으면 끝날 때까지 기다린다 (자리 표시가 글에 저장되지 않게).
+ * 기다리는 동안 실패한 이미지가 있으면 false → 저장하지 않고 실패 알림을 그대로 둔다
+ * @returns {Promise<boolean>}
+ */
+export async function waitForUploads() {
+  if (pending === 0) return true;
+  notify("이미지를 다 올린 뒤에 저장할게요…", "info");
+  const failedBefore = failed;
+  await /** @type {Promise<void>} */ (new Promise((resolve) => waiting.push(resolve)));
+  return failed === failedBefore;
+}
+
 /**
  * @param {object} elements
  * @param {HTMLTextAreaElement} elements.textarea 본문 칸
@@ -31,6 +50,7 @@ export function bindImageUpload({ textarea, button, fileInput }) {
     // 자리 표시는 바로 넣고(누른 순서대로 보이게), 올리기는 한 장씩
     // 여러 장이면 한 줄에 하나씩 (붙어 있으면 미리보기에서 옆으로 나란히 보임)
     const jobs = files.map((file, i) => ({ file, placeholder: insertPlaceholder(file, i < files.length - 1 ? "\n" : "") }));
+    pending += jobs.length;
     for (const job of jobs) {
       queue = queue.then(() => uploadOne(job.file, job.placeholder));
     }
@@ -77,7 +97,11 @@ export function bindImageUpload({ textarea, button, fileInput }) {
       replace(placeholder, "");
       const reason = error instanceof UploadFailed || error instanceof ApiError ? error.message : "알 수 없는 문제가 생겼어요";
       notify(`"${file.name}"을(를) 올리지 못했어요: ${reason}`);
+      failed++;
       if (!(error instanceof UploadFailed || error instanceof ApiError)) console.error(error);
+    } finally {
+      pending--;
+      if (pending === 0) for (const resolve of waiting.splice(0)) resolve();
     }
   }
 

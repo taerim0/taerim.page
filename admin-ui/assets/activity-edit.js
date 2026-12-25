@@ -12,7 +12,7 @@
 import { ApiError, activitiesApi } from "./api.js";
 import { bindCalloutHelp } from "./callout-help.js";
 import { bindCodeCopy, loadEmbedsFor, loadHighlighterFor, loadMathFor } from "./code-blocks.js";
-import { bindImageUpload } from "./image-upload.js";
+import { bindImageUpload, waitForUploads } from "./image-upload.js";
 import { bindIndent } from "./indent.js";
 import { charCount, renderMarkdown } from "./lib.js";
 import { bindShortcuts } from "./shortcuts.js";
@@ -265,7 +265,7 @@ function showError(error, fallback) {
 }
 
 async function save() {
-  if (busy || saveButton.disabled) return;
+  if (busy || saveButton.disabled || !(await waitForUploads()) || busy || saveButton.disabled) return;
   busy = true;
   refresh();
   clearErrors();

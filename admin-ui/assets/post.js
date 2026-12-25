@@ -36,7 +36,7 @@ import { bindCodeCopy, loadEmbedsFor, loadHighlighterFor, loadMathFor } from "./
 import { bindIndent } from "./indent.js";
 import { bindPreviewFollow } from "./preview-follow.js";
 import { bindShortcuts } from "./shortcuts.js";
-import { bindImageUpload, uploadImageFile } from "./image-upload.js";
+import { bindImageUpload, uploadImageFile, waitForUploads } from "./image-upload.js";
 import { translationBadge } from "./translation-badge.js";
 import { clearNotice, confirmDialog, el, flash, formatDateTime, notify } from "./ui.js";
 
@@ -713,6 +713,7 @@ async function run(task) {
  * @param {{ quiet?: boolean }} [options] quiet: 이어서 다른 동작을 할 때 "저장했어요" 알림 생략
  */
 async function save({ quiet = false } = {}) {
+  if (!(await waitForUploads())) return false;
   if (postId !== null && !isDirty()) return true;
   const sent = currentValues();
 

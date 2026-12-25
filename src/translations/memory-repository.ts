@@ -19,18 +19,21 @@ export class MemoryTranslationRepository implements TranslationRepository {
     return found ? { ...found } : null;
   }
 
-  async saveDraft(draft: TranslationDraft): Promise<void> {
-    this.#drafts.set(key(draft.postId, draft.lang), { ...draft });
+  async saveDraft(draft: TranslationDraft, base?: string): Promise<boolean> {
+    const k = key(draft.postId, draft.lang);
+    if (!this.#isFresh(k, base)) return false;
+    this.#drafts.set(k, { ...draft });
+    return true;
   }
 
-  async deleteDraft(postId: number, lang: TranslationLang): Promise<boolean> {
-    return this.#drafts.delete(key(postId, lang));
+  async deleteDraft(postId: number, lang: TranslationLang, base?: string): Promise<boolean> {
+    return this.#isFresh(key(postId, lang), base) && this.#drafts.delete(key(postId, lang));
   }
 
-  async publishDraft(postId: number, lang: TranslationLang, at: string): Promise<PublishedTranslation | null> {
+  async publishDraft(postId: number, lang: TranslationLang, at: string, base?: string): Promise<PublishedTranslation | null> {
     const k = key(postId, lang);
     const draft = this.#drafts.get(k);
-    if (!draft) return null;
+    if (!draft || !this.#isFresh(k, base)) return null;
     const published: PublishedTranslation = {
       postId,
       lang,
@@ -56,6 +59,11 @@ export class MemoryTranslationRepository implements TranslationRepository {
     }
     this.#published.delete(k);
     return true;
+  }
+
+  /** 화면이 연 내용이 지금 것과 같은지 (설계 33) */
+  #isFresh(k: string, base: string | undefined): boolean {
+    return base === undefined || ((this.#drafts.get(k) ?? this.#published.get(k))?.updatedAt ?? "") === base;
   }
 
   async listPublished(lang: TranslationLang): Promise<PublishedTranslation[]> {

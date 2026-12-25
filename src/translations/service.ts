@@ -1,4 +1,4 @@
-import { ConflictError, NotFoundError, ValidationError } from "../shared/errors.ts";
+import { ConflictError, NotFoundError, StaleError, ValidationError } from "../shared/errors.ts";
 import type { FieldIssue } from "../shared/errors.ts";
 import type { PostRepository } from "../posts/repository.ts";
 import type { Post } from "../posts/types.ts";
@@ -44,7 +44,7 @@ export interface TranslationServiceOptions {
 
 /**
  * 번역 기능 (설계 12-9). 관리자 API가 부른다.
- * 실패: NotFoundError 404 / ConflictError 409 / ValidationError 400 / TranslationError (종류별)
+ * 실패: NotFoundError 404 / ConflictError 409 / StaleError 409 (base를 넣은 동작에서, 화면이 연 뒤에 다른 곳에서 먼저 저장됨, 설계 33) / ValidationError 400 / TranslationError (종류별)
  */
 export class TranslationService {
   readonly #posts: PostRepository;
@@ -64,16 +64,17 @@ export class TranslationService {
   }
 
   /** LLM 번역 → 초안에 저장 (있으면 덮어씀). 번역 대상은 공개된 한글 */
-  async generate(postId: number, lang: TranslationLang): Promise<TranslationView> {
+  async generate(postId: number, lang: TranslationLang, base?: string): Promise<TranslationView> {
     const post = await this.#requirePost(postId);
     requirePublished(post);
     if (!this.#llm) throw new TranslationError("not_configured", "번역 설정이 없어요");
+    await this.#requireFresh(postId, lang, base); // 번역을 부르기 전에 먼저
 
     const result = await translatePost(this.#llm, post, lang);
     const problem = limitIssues(result)[0];
     if (problem) throw new TranslationError("invalid_output", `번역 결과가 이상해요: ${problem.message}`);
 
-    await this.#translations.saveDraft({
+    const saved = await this.#translations.saveDraft({
       postId,
       lang,
       title: result.title,
@@ -82,17 +83,18 @@ export class TranslationService {
       sourceHash: await sourceHash(post),
       model: result.model,
       updatedAt: this.#timestamp(),
-    });
+    }, base);
+    if (!saved) throw new StaleError();
     return this.#view(post, lang);
   }
 
   /** 초안 저장 {title, summary, body}. 초안이 없으면 새로 만든다 */
-  async saveDraft(postId: number, lang: TranslationLang, raw: unknown): Promise<TranslationView> {
+  async saveDraft(postId: number, lang: TranslationLang, raw: unknown, base?: string): Promise<TranslationView> {
     const post = await this.#requirePost(postId);
     const input = validateTranslationInput(raw);
     const existing = await this.#translations.getDraft(postId, lang);
     const published = existing ? null : await this.#translations.getPublished(postId, lang);
-    await this.#translations.saveDraft({
+    const saved = await this.#translations.saveDraft({
       postId,
       lang,
       ...input,
@@ -100,19 +102,23 @@ export class TranslationService {
       sourceHash: existing?.sourceHash ?? published?.sourceHash ?? (await sourceHash(post)),
       model: existing?.model ?? null,
       updatedAt: this.#timestamp(),
-    });
+    }, base);
+    if (!saved) throw new StaleError();
     return this.#view(post, lang);
   }
 
-  async deleteDraft(postId: number, lang: TranslationLang): Promise<void> {
+  async deleteDraft(postId: number, lang: TranslationLang, base?: string): Promise<void> {
     await this.#requirePost(postId);
-    if (!(await this.#translations.deleteDraft(postId, lang))) throw new NotFoundError("버릴 번역 초안이 없어요");
+    if (await this.#translations.deleteDraft(postId, lang, base)) return;
+    await this.#requireFresh(postId, lang, base);
+    throw new NotFoundError("버릴 번역 초안이 없어요");
   }
 
-  async publish(postId: number, lang: TranslationLang): Promise<TranslationView> {
+  async publish(postId: number, lang: TranslationLang, base?: string): Promise<TranslationView> {
     const post = await this.#requirePost(postId);
     requirePublished(post);
-    if (!(await this.#translations.publishDraft(postId, lang, this.#timestamp()))) {
+    if (!(await this.#translations.publishDraft(postId, lang, this.#timestamp(), base))) {
+      await this.#requireFresh(postId, lang, base);
       throw new ConflictError("공개할 번역 초안이 없어요");
     }
     return this.#view(post, lang);
@@ -161,6 +167,13 @@ export class TranslationService {
       status: translationStatus(await sourceHash(post), published?.sourceHash ?? null, draft?.sourceHash ?? null),
       translator: this.#llm !== undefined,
     };
+  }
+
+  /** 화면이 연 내용이 지금 것과 같은지. 다르면 StaleError */
+  async #requireFresh(postId: number, lang: TranslationLang, base: string | undefined): Promise<void> {
+    if (base === undefined) return;
+    const current = (await this.#translations.getDraft(postId, lang)) ?? (await this.#translations.getPublished(postId, lang));
+    if ((current?.updatedAt ?? "") !== base) throw new StaleError();
   }
 
   async #requirePost(id: number): Promise<Post> {

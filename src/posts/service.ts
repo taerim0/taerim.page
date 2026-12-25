@@ -334,7 +334,7 @@ export class PostService {
     if (base === undefined) return;
     const post = await this.#requirePost(id);
     const current = (await this.#repo.getDraft(id)) ?? post;
-    if (current.updatedAt !== base) throw new StaleError("다른 곳에서 먼저 저장했어요. 확인한 뒤 다시 눌러 주세요");
+    if (current.updatedAt !== base) throw new StaleError();
   }
 
   async #updateOrThrow(id: number, changes: Parameters<PostRepository["update"]>[1], base?: string): Promise<Post> {

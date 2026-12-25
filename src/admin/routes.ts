@@ -200,17 +200,17 @@ export function createApiRoutes({ service, render, deploy, images, cleanup, tran
   api.get(translation, async (c) => c.json(await needTranslations().get(idParam(c), langParam(c))));
   /** LLM 번역 → 초안 (오래 걸릴 수 있음) */
   api.post(`${translation}/generate`, async (c) => {
-    return c.json(await needTranslations().generate(idParam(c), langParam(c)));
+    return c.json(await needTranslations().generate(idParam(c), langParam(c), baseParam(c)));
   });
   api.patch(`${translation}/draft`, async (c) => {
     const [id, lang] = [idParam(c), langParam(c)];
-    return c.json(await needTranslations().saveDraft(id, lang, await readJson(c)));
+    return c.json(await needTranslations().saveDraft(id, lang, await readJson(c), baseParam(c)));
   });
   api.delete(`${translation}/draft`, async (c) => {
-    await needTranslations().deleteDraft(idParam(c), langParam(c));
+    await needTranslations().deleteDraft(idParam(c), langParam(c), baseParam(c));
     return c.body(null, 204);
   });
-  api.post(`${translation}/publish`, async (c) => c.json(await needTranslations().publish(idParam(c), langParam(c))));
+  api.post(`${translation}/publish`, async (c) => c.json(await needTranslations().publish(idParam(c), langParam(c), baseParam(c))));
   api.post(`${translation}/unpublish`, async (c) => {
     return c.json(await needTranslations().unpublish(idParam(c), langParam(c)));
   });
@@ -237,9 +237,9 @@ export function createApiRoutes({ service, render, deploy, images, cleanup, tran
   /** 순서 바꾸기 { ids: [...] } → 새 목록 */
   api.put("/projects/order", async (c) => c.json(await needProjects().reorder(await readJson(c))));
   api.get("/projects/:id", async (c) => c.json(await needProjects().get(idParam(c, "프로젝트를"))));
-  api.put("/projects/:id", async (c) => c.json(await needProjects().update(idParam(c, "프로젝트를"), await readJson(c))));
+  api.put("/projects/:id", async (c) => c.json(await needProjects().update(idParam(c, "프로젝트를"), await readJson(c), baseParam(c))));
   /** 본문만 저장 { body } (설계 18-7 본문 편집 화면) */
-  api.put("/projects/:id/body", async (c) => c.json(await needProjects().updateBody(idParam(c, "프로젝트를"), await readJson(c))));
+  api.put("/projects/:id/body", async (c) => c.json(await needProjects().updateBody(idParam(c, "프로젝트를"), await readJson(c), baseParam(c))));
   /** 휴지통으로 */
   api.delete("/projects/:id", async (c) => {
     await needProjects().remove(idParam(c, "프로젝트를"));

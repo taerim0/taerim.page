@@ -1,5 +1,5 @@
 import type { D1Database } from "../shared/d1.ts";
-import { NotFoundError, ValidationError } from "../shared/errors.ts";
+import { NotFoundError, StaleError, ValidationError } from "../shared/errors.ts";
 import type { FieldIssue, ProjectField } from "../shared/errors.ts";
 import { sortTagNames } from "../posts/tag-order.ts";
 import { charCount, isAllowedImageUrl, isAllowedTag, LIMITS as POST_LIMITS, normalizeTags, TAG_CHARS_MESSAGE } from "../posts/validation.ts";
@@ -159,10 +159,10 @@ export interface ProjectRepository {
   get(id: number): Promise<Project | null>;
   /** 같은 달의 맨 앞에 */
   create(input: ProjectInput, at: string): Promise<Project>;
-  /** 없거나 지운 것이면 null */
-  update(id: number, input: ProjectInput, at: string): Promise<Project | null>;
-  /** 본문만 바꿈 (설계 18-7 본문 편집 화면). 없거나 지운 것이면 null */
-  updateBody(id: number, body: string, at: string): Promise<Project | null>;
+  /** 없거나 지운 것이면 null. base(화면이 연 내용의 수정 시각, 설계 33)를 넣으면 지금 것과 같을 때만 바뀌고 다르면 null (비교와 저장은 한 번에) */
+  update(id: number, input: ProjectInput, at: string, base?: string): Promise<Project | null>;
+  /** 본문만 바꿈 (설계 18-7 본문 편집 화면). 없거나 지운 것이면 null, base는 update와 같음 */
+  updateBody(id: number, body: string, at: string, base?: string): Promise<Project | null>;
   /** 순서를 이 id 목록대로 0, 1, 2 …로 다시 매김 (지우지 않은 것만) */
   reorder(ids: readonly number[]): Promise<void>;
   /** 지움 표시 / 되살리기. 없으면 false */
@@ -192,17 +192,17 @@ export class MemoryProjectRepository implements ProjectRepository {
     return copy(project);
   }
 
-  async update(id: number, input: ProjectInput, at: string) {
+  async update(id: number, input: ProjectInput, at: string, base?: string) {
     const row = this.#rows.get(id);
-    if (!row || row.deletedAt !== null) return null;
+    if (!row || row.deletedAt !== null || (base !== undefined && row.updatedAt !== base)) return null;
     const project = { ...row, ...input, tags: sortTagNames(input.tags), updatedAt: at };
     this.#rows.set(id, project);
     return copy(project);
   }
 
-  async updateBody(id: number, body: string, at: string) {
+  async updateBody(id: number, body: string, at: string, base?: string) {
     const row = this.#rows.get(id);
-    if (!row || row.deletedAt !== null) return null;
+    if (!row || row.deletedAt !== null || (base !== undefined && row.updatedAt !== base)) return null;
     row.body = body;
     row.updatedAt = at;
     return copy(row);
@@ -293,13 +293,13 @@ export class D1ProjectRepository implements ProjectRepository {
     return row ? fromRow(row) : null;
   }
 
-  /** 태그 연결을 이 목록으로 바꾸는 문장들 (없는 태그는 tags 표에 새로) */
-  #tagStatements(idSql: string, idValues: number[], tags: readonly string[]) {
+  /** 태그 연결을 이 목록으로 바꾸는 문장들 (없는 태그는 tags 표에 새로). when: 맞을 때만 바꿀 조건 */
+  #tagStatements(idSql: string, idValues: number[], tags: readonly string[], when: { sql: string; values: (string | number)[] } = { sql: "1", values: [] }) {
     const json = JSON.stringify(sortTagNames(tags));
     return [
-      this.#db.prepare(`DELETE FROM project_tags WHERE project_id = ${idSql}`).bind(...idValues),
-      this.#db.prepare("INSERT OR IGNORE INTO tags (name) SELECT value FROM json_each(?)").bind(json),
-      this.#db.prepare(`INSERT INTO project_tags (project_id, tag_id) SELECT ${idSql}, id FROM tags WHERE name IN (SELECT value FROM json_each(?))`).bind(...idValues, json),
+      this.#db.prepare(`DELETE FROM project_tags WHERE project_id = ${idSql} AND ${when.sql}`).bind(...idValues, ...when.values),
+      this.#db.prepare(`INSERT OR IGNORE INTO tags (name) SELECT value FROM json_each(?) WHERE ${when.sql}`).bind(json, ...when.values),
+      this.#db.prepare(`INSERT INTO project_tags (project_id, tag_id) SELECT ${idSql}, id FROM tags WHERE name IN (SELECT value FROM json_each(?)) AND ${when.sql}`).bind(...idValues, json, ...when.values),
     ];
   }
 
@@ -316,23 +316,28 @@ export class D1ProjectRepository implements ProjectRepository {
     return (await this.get(id))!;
   }
 
-  async update(id: number, input: ProjectInput, at: string) {
+  async update(id: number, input: ProjectInput, at: string, base?: string) {
     const exists = await this.#db.prepare("SELECT id FROM projects WHERE id = ? AND deleted_at IS NULL").bind(id).first();
     if (!exists) return null;
-    await this.#db.batch([
+    const when = base === undefined ? { sql: "1", values: [] } : { sql: "EXISTS (SELECT 1 FROM projects WHERE id = ? AND updated_at = ?)", values: [id, base] };
+    const results = await this.#db.batch([
+      // 태그 먼저: 프로젝트를 고치면 수정 시각이 바뀌어서 그 뒤의 비교가 맞지 않게 된다
+      ...this.#tagStatements("?", [id], input.tags, when),
       this.#db
         .prepare(
           `UPDATE projects SET title = ?, summary = ?, thumbnail = ?, started_on = ?, ended_on = ?, status = ?, repo_url = ?, site_url = ?, body = ?, visible = ?, updated_at = ?
-           WHERE id = ? AND deleted_at IS NULL`,
+           WHERE id = ? AND deleted_at IS NULL AND ${when.sql}`,
         )
-        .bind(input.title, input.summary, input.thumbnail, input.startedOn, input.endedOn, input.status, input.repoUrl, input.siteUrl, input.body, input.visible ? 1 : 0, at, id),
-      ...this.#tagStatements("?", [id], input.tags),
+        .bind(input.title, input.summary, input.thumbnail, input.startedOn, input.endedOn, input.status, input.repoUrl, input.siteUrl, input.body, input.visible ? 1 : 0, at, id, ...when.values),
     ]);
-    return this.get(id);
+    return (results.at(-1)?.meta.changes ?? 0) > 0 ? this.get(id) : null;
   }
 
-  async updateBody(id: number, body: string, at: string) {
-    const result = await this.#db.prepare("UPDATE projects SET body = ?, updated_at = ? WHERE id = ? AND deleted_at IS NULL").bind(body, at, id).run();
+  async updateBody(id: number, body: string, at: string, base?: string) {
+    const result = await this.#db
+      .prepare(`UPDATE projects SET body = ?, updated_at = ? WHERE id = ? AND deleted_at IS NULL${base === undefined ? "" : " AND updated_at = ?"}`)
+      .bind(body, at, id, ...(base === undefined ? [] : [base]))
+      .run();
     return result.meta.changes > 0 ? this.get(id) : null;
   }
 
@@ -391,23 +396,27 @@ export class ProjectService {
     return this.#repo.create(input, this.#now().toISOString());
   }
 
-  async update(id: number, raw: unknown): Promise<Project> {
+  /** base(화면이 연 내용의 수정 시각) 뒤에 다른 곳에서 저장했으면 StaleError (설계 33). 없으면 비교하지 않음 */
+  async update(id: number, raw: unknown, base?: string): Promise<Project> {
     const input = validateProject(raw);
     await this.#checkTags(input.tags);
-    const project = await this.#repo.update(id, input, this.#now().toISOString());
-    if (!project) throw new NotFoundError("프로젝트를 찾을 수 없어요 (휴지통에 있으면 먼저 되살려 주세요)");
-    return project;
+    return (await this.#repo.update(id, input, this.#now().toISOString(), base)) ?? this.#fail(id);
   }
 
   /** 본문만 저장 { body } (설계 18-7). 끝 공백 정리, 길이 제한 */
-  async updateBody(id: number, raw: unknown): Promise<Project> {
+  async updateBody(id: number, raw: unknown, base?: string): Promise<Project> {
     const body = typeof raw === "object" && raw !== null && "body" in raw ? (raw as { body: unknown }).body : undefined;
     if (typeof body !== "string") throw new ValidationError([{ field: "body", message: "본문은 글자여야 해요" }]);
     const cleaned = body.replace(/\s+$/, "");
     if (charCount(cleaned) > PROJECT_LIMITS.body) throw new ValidationError([{ field: "body", message: `${PROJECT_LIMITS.body.toLocaleString("ko-KR")}자까지예요` }]);
-    const project = await this.#repo.updateBody(id, cleaned, this.#now().toISOString());
-    if (!project) throw new NotFoundError("프로젝트를 찾을 수 없어요 (휴지통에 있으면 먼저 되살려 주세요)");
-    return project;
+    return (await this.#repo.updateBody(id, cleaned, this.#now().toISOString(), base)) ?? this.#fail(id);
+  }
+
+  /** 못 고친 까닭: 있는 프로젝트면 연 뒤에 다른 곳에서 먼저 저장된 것 */
+  async #fail(id: number): Promise<never> {
+    const project = await this.#repo.get(id);
+    if (project && project.deletedAt === null) throw new StaleError();
+    throw new NotFoundError("프로젝트를 찾을 수 없어요 (휴지통에 있으면 먼저 되살려 주세요)");
   }
 
   /** 순서 바꾸기: 지우지 않은 프로젝트 id 전부를 새 순서로. 빠지거나 겹치면 오류. 달이 다른 것끼리는 시작한 달이 먼저라 바뀌지 않음 */

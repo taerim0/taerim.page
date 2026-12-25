@@ -65,4 +65,8 @@ export class NotFoundError extends PostError {}
 export class ConflictError extends PostError {}
 
 /** 화면이 연 뒤에 다른 곳에서 먼저 저장됨 (409, 설계 33). 화면이 다시 읽어서 비교해야 하므로 ConflictError와 구분한다 */
-export class StaleError extends PostError {}
+export class StaleError extends PostError {
+  constructor() {
+    super("다른 곳에서 먼저 저장했어요. 확인한 뒤 다시 눌러 주세요");
+  }
+}

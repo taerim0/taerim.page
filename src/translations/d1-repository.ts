@@ -1,4 +1,4 @@
-import type { D1Database } from "../shared/d1.ts";
+import type { D1Database, D1Value } from "../shared/d1.ts";
 import type { TranslationRepository } from "./repository.ts";
 import type { PublishedTranslation, TranslationDraft, TranslationLang, TranslationSummary } from "./types.ts";
 
@@ -53,36 +53,45 @@ export class D1TranslationRepository implements TranslationRepository {
     return row ? toDraft(row) : null;
   }
 
-  async saveDraft(draft: TranslationDraft): Promise<void> {
-    await this.#db
+  async saveDraft(draft: TranslationDraft, base?: string): Promise<boolean> {
+    const key: D1Value[] = [draft.postId, draft.lang];
+    const result = await this.#db
       .prepare(
-        `INSERT INTO post_translation_drafts (${DRAFT_COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+        `INSERT INTO post_translation_drafts (${DRAFT_COLUMNS})
+         SELECT ?, ?, ?, ?, ?, ?, ?, ? WHERE ${
+           base === undefined
+             ? "1"
+             : `COALESCE((SELECT updated_at FROM post_translation_drafts ${ONE}), (SELECT updated_at FROM post_translations ${ONE}), '') = ?`
+         }
          ON CONFLICT (post_id, lang) DO UPDATE SET
            title = excluded.title, summary = excluded.summary, body = excluded.body,
            source_hash = excluded.source_hash, model = excluded.model, updated_at = excluded.updated_at`,
       )
-      .bind(draft.postId, draft.lang, draft.title, draft.summary, draft.body, draft.sourceHash, draft.model, draft.updatedAt)
+      .bind(draft.postId, draft.lang, draft.title, draft.summary, draft.body, draft.sourceHash, draft.model, draft.updatedAt, ...(base === undefined ? [] : [...key, ...key, base]))
       .run();
-  }
-
-  async deleteDraft(postId: number, lang: TranslationLang): Promise<boolean> {
-    const result = await this.#db.prepare(`DELETE FROM post_translation_drafts ${ONE}`).bind(postId, lang).run();
     return result.meta.changes > 0;
   }
 
-  async publishDraft(postId: number, lang: TranslationLang, at: string): Promise<PublishedTranslation | null> {
+  async deleteDraft(postId: number, lang: TranslationLang, base?: string): Promise<boolean> {
+    const draft = draftWhen(postId, lang, base);
+    const result = await this.#db.prepare(`DELETE FROM post_translation_drafts ${draft.sql}`).bind(...draft.values).run();
+    return result.meta.changes > 0;
+  }
+
+  async publishDraft(postId: number, lang: TranslationLang, at: string, base?: string): Promise<PublishedTranslation | null> {
+    const draft = draftWhen(postId, lang, base);
     // 한 트랜잭션: 초안을 공개본으로 복사(있으면 내용만 바꾸고 published_at 유지) → 초안 지우기
     const [copied] = await this.#db.batch([
       this.#db
         .prepare(
           `INSERT INTO post_translations (${PUBLISHED_COLUMNS})
-           SELECT post_id, lang, title, summary, body, source_hash, ?, ? FROM post_translation_drafts ${ONE}
+           SELECT post_id, lang, title, summary, body, source_hash, ?, ? FROM post_translation_drafts ${draft.sql}
            ON CONFLICT (post_id, lang) DO UPDATE SET
              title = excluded.title, summary = excluded.summary, body = excluded.body,
              source_hash = excluded.source_hash, updated_at = excluded.updated_at`,
         )
-        .bind(at, at, postId, lang),
-      this.#db.prepare(`DELETE FROM post_translation_drafts ${ONE}`).bind(postId, lang),
+        .bind(at, at, ...draft.values),
+      this.#db.prepare(`DELETE FROM post_translation_drafts ${draft.sql}`).bind(...draft.values),
     ]);
     if (!copied || copied.meta.changes === 0) return null;
     return this.getPublished(postId, lang);
@@ -130,6 +139,11 @@ export class D1TranslationRepository implements TranslationRepository {
       draftSourceHash: row.draft_hash,
     }));
   }
+}
+
+/** 초안 하나. base가 있으면 그 시각의 초안일 때만 (설계 33) */
+function draftWhen(postId: number, lang: TranslationLang, base: string | undefined): { sql: string; values: D1Value[] } {
+  return base === undefined ? { sql: ONE, values: [postId, lang] } : { sql: `${ONE} AND updated_at = ?`, values: [postId, lang, base] };
 }
 
 // lang은 서비스가 지원 목록으로 확인한 값만 저장한다

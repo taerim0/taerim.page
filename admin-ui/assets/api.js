@@ -80,6 +80,8 @@ async function request(method, path, body) {
 
 /**
  * 요청을 보내고 응답을 읽는다 (request와 이미지 올리기가 같이 쓴다)
+ * X-Requested-With: 로그인이 끝났을 때 Cloudflare Access가 로그인 페이지로 보내는 대신 401로 답하게 함
+ * (보내면 다른 사이트라 막혀서 "연결 못 함"과 구분할 수 없음)
  * @param {string} url
  * @param {RequestInit} init
  * @returns {Promise<any>}
@@ -88,7 +90,7 @@ async function send(url, init) {
   /** @type {Response} */
   let response;
   try {
-    response = await fetch(url, init);
+    response = await fetch(url, { ...init, headers: { ...init.headers, "X-Requested-With": "XMLHttpRequest" } });
   } catch {
     throw new ApiError(0, "network", "서버에 연결하지 못했어요. 인터넷 연결을 확인해 주세요");
   }
@@ -105,6 +107,9 @@ async function send(url, init) {
 
   if (!response.ok) {
     const error = /** @type {ErrorBody | null} */ (data)?.error;
+    if (response.status === 401) {
+      throw new ApiError(401, "unauthorized", "로그인이 끝났어요. 이 화면은 그대로 두고, 새 탭에서 관리자를 열어 다시 로그인한 뒤 여기서 다시 눌러 주세요");
+    }
     throw new ApiError(
       response.status,
       error?.code ?? "internal",

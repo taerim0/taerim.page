@@ -1,7 +1,7 @@
 /**
  * 조회수 (설계 2-2, docs/05): Cloudflare Web Analytics가 센 날짜 × 주소별 조회 수를 D1에 쌓는다.
  * - Web Analytics는 최근 7일만 표본 없이 갖고 있고 6개월이 지나면 사라짐 → 매일 최근 며칠을 받아 덮어써서 정확한 값을 계속 쌓는다
- * - 같은 날을 여러 번 받아도 같은 값으로 덮어씀 (멱등)
+ * - 같은 날을 여러 번 받으면 큰 값을 남김 (하루 조회 수는 늘기만 하므로, 표본으로 줄어든 답이 와도 정확한 값을 지우지 않게)
  * - 글 페이지 숫자 = /posts/n + /en/posts/n 합계. 노트·여행·일상 주소도 같이 셈 (글 id는 종류가 바뀌어도 그대로)
  */
 import type { D1Database } from "../shared/d1.ts";
@@ -117,14 +117,14 @@ export class D1ViewsRepository implements ViewTotalsSource {
     this.#db = db;
   }
 
-  /** 날짜·주소가 같으면 새 값으로 덮어씀. 넣은 행 수 */
+  /** 날짜·주소가 같으면 큰 값을 남김. 넣은 행 수 */
   async upsert(rows: readonly DailyViews[]): Promise<number> {
     for (let i = 0; i < rows.length; i += ROWS_PER_STATEMENT) {
       const chunk = rows.slice(i, i + ROWS_PER_STATEMENT);
       await this.#db
         .prepare(
           `INSERT INTO page_views_daily (date, path, views, visits) VALUES ${chunk.map(() => "(?, ?, ?, ?)").join(", ")}
-           ON CONFLICT (date, path) DO UPDATE SET views = excluded.views, visits = excluded.visits`,
+           ON CONFLICT (date, path) DO UPDATE SET views = MAX(views, excluded.views), visits = MAX(visits, excluded.visits)`,
         )
         .bind(...chunk.flatMap((r) => [r.date, r.path, r.views, r.visits]))
         .run();

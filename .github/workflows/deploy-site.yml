@@ -46,7 +46,7 @@ jobs:
       - run: npm ci
       # 테스트 파일은 저장소에 없어서(로컬 전용) 타입 검사만
       - run: npm run typecheck
-      # 실패해도 빌드는 계속 (지난 숫자로). 최근 3일을 덮어쓰므로 다음 날 채워짐
+      # 실패해도 빌드는 계속 (지난 숫자로). 최근 7일을 다시 받으므로 다음 날 채워짐
       - name: 조회수 모으기 (Web Analytics → 원격 D1)
         if: env.HAS_ANALYTICS_TOKEN == 'true'
         continue-on-error: true

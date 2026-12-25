@@ -1,9 +1,9 @@
 /**
  * 조회수 모으기 (설계 2-2, docs/05): Cloudflare Web Analytics → D1 page_views_daily.
  *
- *   node scripts/collect-views.ts             최근 3일 → 로컬 D1 (.wrangler/state, 확인용)
- *   node scripts/collect-views.ts --remote    최근 3일 → 원격 D1 (GitHub Actions, 매일 빌드 전)
- *   --days 7                                  받을 날 수 (최근 7일까지가 표본 없는 값)
+ *   node scripts/collect-views.ts             최근 7일 → 로컬 D1 (.wrangler/state, 확인용)
+ *   node scripts/collect-views.ts --remote    최근 7일 → 원격 D1 (GitHub Actions, 매일 빌드 전)
+ *   --days 3                                  받을 날 수 (1~7, 최근 7일까지가 표본 없는 값)
  *   --dry-run                                 받기만 하고 저장 안 함 (받은 행을 출력)
  *
  * 필요한 환경 변수
@@ -25,7 +25,7 @@ const args = process.argv.slice(2);
 const remote = args.includes("--remote");
 const dryRun = args.includes("--dry-run");
 const daysArg = args.indexOf("--days");
-const days = daysArg >= 0 ? Number(args[daysArg + 1]) : 3;
+const days = daysArg >= 0 ? Number(args[daysArg + 1]) : 7;
 // 범위가 넓으면 Cloudflare가 표본으로 줄여 답함 (31일로 물으면 숫자가 줄었음, 2026-11-11 확인) → 7일까지만
 if (!Number.isInteger(days) || days < 1 || days > 7) throw new Error("--days 는 1~7 (넓으면 표본이 되어 숫자가 줄어요)");
 

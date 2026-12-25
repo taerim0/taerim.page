@@ -15,7 +15,23 @@
  */
 import { bindCalloutHelp } from "./callout-help.js";
 import { ApiError, getLimits, listTags, postsApi, setTagParent, translationsApi } from "./api.js";
-import { charCount, createBlockPreview, isAllowedTag, normalizeTag, normalizeTags, renderPreview, TAG_CHARS_MESSAGE, TagTree } from "./lib.js";
+import {
+  charCount,
+  createBlockPreview,
+  entryPath,
+  findImageNames,
+  IMAGE_PATH_PREFIX,
+  isAllowedTag,
+  KIND_LABELS,
+  normalizeTag,
+  normalizeTags,
+  POST_KINDS,
+  renderPreview,
+  SIDE_LABELS,
+  sideOfKind,
+  TAG_CHARS_MESSAGE,
+  TagTree,
+} from "./lib.js";
 import { bindCodeCopy, loadEmbedsFor, loadHighlighterFor, loadMathFor } from "./code-blocks.js";
 import { bindIndent } from "./indent.js";
 import { bindPreviewFollow } from "./preview-follow.js";
@@ -151,20 +167,13 @@ function idFromPath() {
   return match ? Number(match[1]) : null;
 }
 
-/** @typedef {"post" | "note" | "travel" | "daily"} Kind 글 종류 (설계 17·27·29) */
+/** @typedef {import("../../src/posts/types.ts").PostKind} Kind 글 종류 (설계 17·27·29) */
 /** @param {unknown} value @returns {Kind} */
-const asKind = (value) => (value === "note" || value === "travel" || value === "daily" ? value : "post");
+const asKind = (value) => POST_KINDS.find((known) => known === value) ?? "post";
 /** 글 종류. 새 글은 주소 ?kind=note·travel·daily면 그 종류로 시작 @type {Kind} */
 let kind = asKind(new URLSearchParams(location.search).get("kind"));
-/** 종류 이름 */
-const KIND_LABELS = { post: "글", note: "노트", travel: "여행", daily: "일상" };
-/** 종류의 쪽 (설계 27): 여행만 Life @param {Kind} k @returns {"tech" | "life"} */
-const sideOf = (k) => (k === "travel" || k === "daily" ? "life" : "tech");
-const SIDE_LABELS = { tech: "Tech", life: "Life" };
-/** 종류의 공개 주소 @param {Kind} k @param {number} id */
-const pathOf = (k, id) => `${{ post: "/posts", note: "/notes", travel: "/travel", daily: "/daily" }[k]}/${id}`;
 /** 공개 주소 (지금 종류) */
-const publicPath = (/** @type {number} */ id) => pathOf(kind, id);
+const publicPath = (/** @type {number} */ id) => entryPath({ id, kind });
 
 /**
  * 종류 표시: 상태 줄 "노트"·"여행", 팝업 라디오·안내.
@@ -174,11 +183,11 @@ function renderKind() {
   const pill = $("kind-pill");
   pill.hidden = kind === "post";
   pill.textContent = KIND_LABELS[kind];
-  const side = sideOf(kind);
+  const side = sideOfKind(kind);
   const locked = tags.length > 0;
   for (const radio of /** @type {NodeListOf<HTMLInputElement>} */ (document.querySelectorAll('input[name="kind"]'))) {
     radio.checked = radio.value === kind;
-    radio.disabled = locked && sideOf(asKind(radio.value)) !== side;
+    radio.disabled = locked && sideOfKind(asKind(radio.value)) !== side;
   }
   const note = $("kind-side-note");
   const other = side === "tech" ? "life" : "tech";
@@ -193,7 +202,7 @@ function renderKind() {
 /** 팝업에서 종류를 고름: 새 글이면 기억만, 있는 글이면 바로 서버에 (공개 글은 한 번 더 확인) @param {Kind} next */
 async function chooseKind(next) {
   if (next === kind) return;
-  const sideChanged = sideOf(next) !== sideOf(kind);
+  const sideChanged = sideOfKind(next) !== sideOfKind(kind);
   if (postId === null) {
     kind = next;
     if (sideChanged) useTagNodes(allTagNodes);
@@ -206,7 +215,7 @@ async function chooseKind(next) {
     const label = KIND_LABELS[next];
     const ok = await confirmDialog({
       title: `${label}(으)로 바꿀까요?`,
-      message: `공개 주소가 ${publicPath(id)} → ${pathOf(next, id)}로 바뀌어요 (다음 배포부터). 옛 주소로 들어오면 새 주소로 옮겨 줘요.`,
+      message: `공개 주소가 ${publicPath(id)} → ${entryPath({ id, kind: next })}로 바뀌어요 (다음 배포부터). 옛 주소로 들어오면 새 주소로 옮겨 줘요.`,
       confirmLabel: `${label}(으)로 바꾸기`,
     });
     if (!ok) {
@@ -389,7 +398,7 @@ let tagSides = /** @type {Map<string, "tech" | "life">} */ (new Map());
 function useTagNodes(nodes) {
   allTagNodes = nodes;
   tagSides = new Map(nodes.map((node) => [node.name, node.side]));
-  const mine = nodes.filter((node) => node.side === sideOf(kind));
+  const mine = nodes.filter((node) => node.side === sideOfKind(kind));
   tagTree = new TagTree(mine);
   tagTotals = new Map(mine.map((node) => [node.name, node.total]));
 }
@@ -550,7 +559,7 @@ function removeTag(tag) {
  */
 async function changeParent(tag, parent) {
   try {
-    useTagNodes(await setTagParent(tag, parent, sideOf(kind)));
+    useTagNodes(await setTagParent(tag, parent, sideOfKind(kind)));
     renderTags();
     return null;
   } catch (error) {
@@ -841,7 +850,7 @@ async function addTag(text) {
   const tag = path[path.length - 1];
   if (!tag) return;
   // 설계 28: 다른 쪽 태그는 붙일 수 없음 (서버 문구와 같게)
-  const side = sideOf(kind);
+  const side = sideOfKind(kind);
   const foreign = path.find((name) => (tagSides.get(name) ?? side) !== side);
   if (foreign) {
     notify(`‘${foreign}’은(는) ${SIDE_LABELS[tagSides.get(foreign) ?? "tech"]} 태그예요 — ${KIND_LABELS[kind]}에는 ${SIDE_LABELS[side]} 태그만 붙여요`);
@@ -977,7 +986,7 @@ function renderThumb() {
 
 /** 본문에 쓴 /images/… (대표 이미지로 고를 후보) */
 function bodyImages() {
-  return [...new Set(inputs.body.value.match(/\/images\/[0-9a-f]{12}\.(?:webp|gif)/g) ?? [])];
+  return findImageNames(inputs.body.value).map((name) => `${IMAGE_PATH_PREFIX}${name}`);
 }
 
 function toggleThumbChoices() {

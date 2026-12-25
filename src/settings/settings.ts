@@ -1,3 +1,4 @@
+import { isImagePath } from "../images/name.ts";
 import type { D1Database } from "../shared/d1.ts";
 import { ValidationError } from "../shared/errors.ts";
 import type { FieldIssue, SettingsField } from "../shared/errors.ts";
@@ -53,7 +54,6 @@ const LINK_RULES: Record<"github" | "linkedin" | "solvedac", { hosts: string[]; 
 };
 
 const EMAIL = /^[^\s@<>"]+@[^\s@<>"]+\.[^\s@<>"]+$/;
-const IMAGE_PATH = /^\/images\/[0-9a-f]{12}\.(webp|gif)$/;
 
 /** 입력 정리·검사. 문제가 있으면 칸별로 모아 ValidationError */
 export function validateSettings(raw: unknown): SiteSettings {
@@ -99,7 +99,7 @@ export function validateSettings(raw: unknown): SiteSettings {
     linkedin: link("linkedin"),
     solvedac: link("solvedac"),
   };
-  if (settings.photo !== null && !IMAGE_PATH.test(settings.photo)) issues.push({ field: "photo", message: "사진은 올린 이미지(/images/…)만 쓸 수 있어요" });
+  if (settings.photo !== null && !isImagePath(settings.photo)) issues.push({ field: "photo", message: "사진은 올린 이미지(/images/…)만 쓸 수 있어요" });
   if (settings.email !== null && !EMAIL.test(settings.email)) issues.push({ field: "email", message: "이메일 모양이 아니에요" });
   if (issues.length > 0) throw new ValidationError(issues);
   return settings;

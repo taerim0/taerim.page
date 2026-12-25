@@ -6,6 +6,7 @@
  * - 완전 삭제·휴지통 비우기: 되돌릴 수 없어서 가운데 팝업으로 확인
  */
 import { ApiError, trashApi } from "./api.js";
+import { KIND_LABELS, kindOf } from "./lib.js";
 import { clearNotice, confirmDialog, el, formatDateTime, notify, setQuery } from "./ui.js";
 
 /** @typedef {import("./api.js").PostSummary} PostSummary */
@@ -76,7 +77,7 @@ function trashRow(post) {
       "span",
       { class: "badges" },
       // 종류 (설계 28): 글이 아니면 노트·여행 표시
-      post.kind === "note" || post.kind === "travel" || post.kind === "daily" ? el("span", { class: "pill note" }, { note: "노트", travel: "여행", daily: "일상" }[post.kind]) : "",
+      kindOf(post) === "post" ? "" : el("span", { class: "pill note" }, KIND_LABELS[kindOf(post)]),
       el(
         "span",
         { class: `pill ${post.status}`, title: wasPublished ? "되살리면 초안으로 돌아가요" : undefined },

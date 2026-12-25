@@ -10,27 +10,18 @@
  *   Life 탭은 종류가 여행 하나라 종류 칸 없이 [+ 새 여행]만
  */
 import { ApiError, postsApi, translationsApi, viewsApi } from "./api.js";
-import { normalizeTag } from "./lib.js";
+import { entryPath, KIND_LABELS, KINDS_OF_SIDE, normalizeTag } from "./lib.js";
 import { clearNotice, confirmDialog, el, formatDateTime, notify, setQuery, showFlash } from "./ui.js";
 
 /** @typedef {import("./api.js").PostSummary} PostSummary */
 /** @typedef {import("./api.js").TranslationListItem} TranslationListItem */
 /** @typedef {"" | "draft" | "published" | "edited"} StatusFilter */
-/** @typedef {"" | "post" | "note" | "travel" | "daily"} KindFilter 종류 (설계 17·29) */
+/** @typedef {"" | import("../../src/posts/types.ts").PostKind} KindFilter 종류 (설계 17·29) */
 /** @typedef {"tech" | "life"} Side 쪽 (설계 28) */
 /** 화면 상태 = 주소의 ?… @typedef {{ side: Side, status: StatusFilter, kind: KindFilter, q: string, page: number, id: number | null }} ListState */
 
-/** 공개 사이트에서 그 글의 주소 (설계 17·27) @param {{ id: number, kind?: string }} post */
-function entryPath(post) {
-  return `${KIND_PATHS[post.kind ?? "post"] ?? "/posts"}/${post.id}`;
-}
-
-/** 종류마다 공개 주소 앞부분 (설계 17·27·29) @type {Record<string, string>} */
-const KIND_PATHS = { post: "/posts", note: "/notes", travel: "/travel", daily: "/daily" };
-/** 쪽마다 종류 (설계 28·29) */
-const SIDE_KINDS = { tech: ["post", "note"], life: ["travel", "daily"] };
-/** @param {Side} side @param {string | null | undefined} value @returns {KindFilter} */
-const kindIn = (side, value) => (value && SIDE_KINDS[side].includes(value) ? /** @type {KindFilter} */ (value) : "");
+/** 그 쪽(설계 28)의 종류면 그대로, 아니면 "" @param {Side} side @param {string | null | undefined} value @returns {KindFilter} */
+const kindIn = (side, value) => KINDS_OF_SIDE[side].find((kind) => kind === value) ?? "";
 
 /** 공개 사이트 주소 ([사이트에서 보기]) */
 const SITE_ORIGIN = "https://taerim.page";
@@ -195,9 +186,9 @@ function englishState(t) {
 /** 상태 표시 (공개·초안 + 수정본) @param {PostSummary} post */
 function statusPills(post) {
   return [
-    post.kind === "note" ? el("span", { class: "pill note", title: "노트 (공부 정리, 설계 17)" }, "노트") : "",
+    post.kind === "note" ? el("span", { class: "pill note", title: "노트 (공부 정리, 설계 17)" }, KIND_LABELS.note) : "",
     // 설계 29-1: Life 탭은 일상에만 표시 (여행이 기본 칸)
-    post.kind === "daily" ? el("span", { class: "pill note", title: "일상 (근황·여러 가지, 설계 29)" }, "일상") : "",
+    post.kind === "daily" ? el("span", { class: "pill note", title: "일상 (근황·여러 가지, 설계 29)" }, KIND_LABELS.daily) : "",
     el("span", { class: `pill ${post.status}` }, post.status === "published" ? "공개" : "초안"),
     post.hasDraft ? el("span", { class: "pill editing", title: "반영하지 않은 수정본이 있어요" }, "수정본") : "",
   ];

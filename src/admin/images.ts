@@ -1,11 +1,9 @@
 import { Hono } from "hono";
 import type { EmbedService } from "../embeds/service.ts";
+import { IMAGE_PATH_PREFIX } from "../images/name.ts";
 import type { ImageService } from "../images/service.ts";
 import type { AdminEnv } from "./auth.ts";
 import { HttpError } from "./http-errors.ts";
-
-/** 이미지 주소 앞부분. 공개 사이트와 같다 → 본문의 ![a](/images/x.webp)가 미리보기에서도 그대로 보인다 */
-export const IMAGE_PATH_PREFIX = "/images/";
 
 /**
  * 이름이 내용 해시라 같은 주소 = 영원히 같은 내용 → 내 브라우저에만(private) 1년 저장.

@@ -4,6 +4,7 @@
  */
 import { ImageError } from "./errors.ts";
 import { detectImageFormat } from "./format.ts";
+import { isImageName } from "./name.ts";
 import type { ImageRepository } from "./repository.ts";
 import type { ImageStore, StoredImage } from "./store.ts";
 import type { ImageInfo } from "./types.ts";
@@ -13,9 +14,6 @@ export const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
 
 /** 원래 파일 이름 최대 길이 (글자 수) */
 export const MAX_ORIGINAL_NAME = 200;
-
-/** 이미지 이름 모양: 내용 해시 12자 + 확장자 */
-export const IMAGE_NAME = /^[0-9a-f]{12}\.(webp|gif)$/;
 
 /** 원래 파일 이름이 없거나 비었을 때 */
 const DEFAULT_ORIGINAL_NAME = "image";
@@ -81,7 +79,7 @@ export class ImageService {
 
   /** 꺼내기. 이름 모양이 틀리거나 없으면 null */
   async open(name: string): Promise<StoredImage | null> {
-    if (!IMAGE_NAME.test(name)) return null;
+    if (!isImageName(name)) return null;
     return this.#store.get(name);
   }
 

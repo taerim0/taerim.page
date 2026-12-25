@@ -7,6 +7,7 @@
  * 임베드 카드 그림(embed-…)은 범위 밖 (이름 규칙이 달라 여기 목록에 안 나옴)
  */
 import type { D1Database } from "../shared/d1.ts";
+import { findImageNames } from "./name.ts";
 import type { ImageRepository } from "./repository.ts";
 import type { ImageStore } from "./store.ts";
 import type { ImageInfo } from "./types.ts";
@@ -29,15 +30,11 @@ export interface ImageUseSource {
   texts(): Promise<ImageUseText[]>;
 }
 
-/** 빌드(src/site/images.ts)와 같은 규칙 */
-const IMAGE_PATH = /\/images\/([0-9a-f]{12}\.(?:webp|gif))/g;
-
 /** 이름 → 쓰는 곳들 (같은 주인은 한 번만) */
 export function findUses(texts: readonly ImageUseText[]): Map<string, ImageOwner[]> {
   const uses = new Map<string, Map<string, ImageOwner>>();
   for (const { owner, text } of texts) {
-    for (const match of text.matchAll(IMAGE_PATH)) {
-      const name = match[1]!;
+    for (const name of findImageNames(text)) {
       let owners = uses.get(name);
       if (!owners) uses.set(name, (owners = new Map()));
       owners.set(ownerKey(owner), owner);

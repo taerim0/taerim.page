@@ -27,10 +27,10 @@ export function sideOfKind(kind: PostKind): Side {
   return isLifeKind(kind) ? "life" : "tech";
 }
 
-/** 종류 이름 (오류 문구용) */
+/** 종류 이름 (오류 문구·관리자 화면) */
 export const KIND_LABELS: Record<PostKind, string> = { post: "글", note: "노트", travel: "여행", daily: "일상" };
 
-/** 쪽 이름 (오류 문구용) */
+/** 쪽 이름 (오류 문구·관리자 화면) */
 export const SIDE_LABELS: Record<Side, string> = { tech: "Tech", life: "Life" };
 
 /** 종류가 없으면(예전 데이터·테스트) 글 */

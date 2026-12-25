@@ -92,7 +92,7 @@ export function htmlToText(html: string, limit = SEARCH_BODY_LIMIT): string {
       if (name in ENTITIES) return ENTITIES[name]!;
       if (name[0] === "#") {
         const code = name[1] === "x" || name[1] === "X" ? parseInt(name.slice(2), 16) : parseInt(name.slice(1), 10);
-        return Number.isFinite(code) ? String.fromCodePoint(code) : whole;
+        return code <= 0x10ffff ? String.fromCodePoint(code) : whole;
       }
       return whole;
     })
@@ -126,6 +126,33 @@ export interface SearchResult {
 /** 순위: 낱말마다 가장 좋은 칸 (제목 0 < 태그 1 < 요약 2 < 본문 3)의 합. 작을수록 위 */
 const FIELD_RANK = { title: 0, tags: 1, summary: 2, body: 3 } as const;
 
+/** 비교용으로 맞춘 칸들. 글자를 칠 때마다 모든 글을 다시 맞추지 않게 받은 파일마다 기억한다 */
+interface NormalizedFields {
+  title: string;
+  tags: string;
+  summary: string;
+}
+const normalizedItems = new WeakMap<SearchIndex, NormalizedFields[]>();
+const normalizedBodies = new WeakMap<SearchBodies, string[]>();
+
+function itemFields(index: SearchIndex): NormalizedFields[] {
+  let fields = normalizedItems.get(index);
+  if (!fields) {
+    fields = index.items.map((item) => ({ title: normalize(item.t), tags: normalize(item.g.join(" ")), summary: normalize(item.s) }));
+    normalizedItems.set(index, fields);
+  }
+  return fields;
+}
+
+function bodyFields(bodies: SearchBodies): string[] {
+  let fields = normalizedBodies.get(bodies);
+  if (!fields) {
+    fields = bodies.b.map(normalize);
+    normalizedBodies.set(bodies, fields);
+  }
+  return fields;
+}
+
 /**
  * 찾기. 모든 낱말이 (제목·태그·요약·본문 중 어디든) 들어 있는 항목만, 순위 → 날짜 최신 → 원래 순서.
  * bodies가 없으면(아직 안 받음) 본문은 빼고 찾는다
@@ -135,9 +162,11 @@ export function search(query: string, index: SearchIndex, bodies: SearchBodies |
   const counts: Record<SearchItem["k"], number> = { post: 0, note: 0, project: 0, activity: 0 };
   if (terms.length === 0) return { total: 0, results: [], counts };
   const found: { item: SearchItem; score: number; order: number; body: string }[] = [];
+  const items = itemFields(index);
+  const texts = bodies ? bodyFields(bodies) : [];
   index.items.forEach((item, order) => {
     const body = bodies?.b[order] ?? "";
-    const fields = { title: normalize(item.t), tags: normalize(item.g.join(" ")), summary: normalize(item.s), body: normalize(body) };
+    const fields = { ...items[order]!, body: texts[order] ?? "" };
     let score = 0;
     for (const term of terms) {
       const field = (Object.keys(FIELD_RANK) as (keyof typeof FIELD_RANK)[]).find((name) => fields[name].includes(term));
@@ -168,26 +197,36 @@ export function excerpt(terms: readonly string[], texts: readonly string[]): Seg
   for (const text of texts) {
     if (!text) continue;
     const chars = [...text.normalize("NFC")]; // 분해형(NFD) 한글은 글자 단위로 맞추기 전에 합침
-    const lower = chars.map((c) => normalize(c));
-    const at = firstMatch(lower, terms);
+    const at = firstMatch(chars, terms);
     if (at === -1) continue;
     const start = Math.max(0, at - BEFORE);
     const end = Math.min(chars.length, at + AFTER);
-    return withMarks(chars.slice(start, end), lower.slice(start, end), terms, start > 0, end < chars.length);
+    return withMarks(chars.slice(start, end), terms, start > 0, end < chars.length);
   }
   const first = texts.find(Boolean) ?? "";
   const chars = [...first.normalize("NFC")];
-  return chars.length === 0 ? [] : withMarks(chars.slice(0, BEFORE + AFTER), chars.slice(0, BEFORE + AFTER).map((c) => normalize(c)), terms, false, chars.length > BEFORE + AFTER);
+  return chars.length === 0 ? [] : withMarks(chars.slice(0, BEFORE + AFTER), terms, false, chars.length > BEFORE + AFTER);
 }
 
-/** 글자 배열(각 글자를 맞춘 것)에서 낱말이 처음 시작하는 글자 위치 */
-function firstMatch(lower: readonly string[], terms: readonly string[]): number {
-  let best = -1;
-  for (const term of terms) {
-    const at = indexIn(lower, term, 0);
-    if (at !== -1 && (best === -1 || at < best)) best = at;
+/** 글자 하나 맞춘 것을 기억 (본문에는 같은 글자가 되풀이되어 매번 normalize하면 느림) */
+const normalizedChars = new Map<string, string>();
+
+function normalizeChar(char: string): string {
+  let lower = normalizedChars.get(char);
+  if (lower === undefined) normalizedChars.set(char, (lower = normalize(char)));
+  return lower;
+}
+
+/** 글자 배열에서 낱말이 처음 시작하는 글자 위치 */
+function firstMatch(chars: readonly string[], terms: readonly string[]): number {
+  for (let i = 0; i < chars.length; i++) {
+    for (const term of terms) {
+      let joined = "";
+      for (let j = i; j < chars.length && joined.length < term.length && term.startsWith(joined); j++) joined += normalizeChar(chars[j]!);
+      if (joined.startsWith(term)) return i;
+    }
   }
-  return best;
+  return -1;
 }
 
 /** lower[from…]에서 term이 시작하는 글자 위치 (글자 하나가 NFKC로 여러 글자가 되어도 맞게) */
@@ -200,7 +239,8 @@ function indexIn(lower: readonly string[], term: string, from: number): number {
   return -1;
 }
 
-function withMarks(chars: string[], lower: string[], terms: readonly string[], cutStart: boolean, cutEnd: boolean): Segment[] {
+function withMarks(chars: string[], terms: readonly string[], cutStart: boolean, cutEnd: boolean): Segment[] {
+  const lower = chars.map(normalizeChar);
   const marked = new Array<boolean>(chars.length).fill(false);
   for (const term of terms) {
     for (let at = indexIn(lower, term, 0); at !== -1; at = indexIn(lower, term, at + 1)) {

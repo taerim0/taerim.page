@@ -239,14 +239,14 @@ export const translationsApi = {
   list: (lang) => request("GET", `/translations/${lang}`),
   /** @param {number} id @param {TranslationLang} lang @returns {Promise<TranslationView>} */
   get: (id, lang) => request("GET", `/posts/${id}/translations/${lang}`),
-  /** LLM 번역 → 초안 (오래 걸릴 수 있음) @param {number} id @param {TranslationLang} lang @returns {Promise<TranslationView>} */
-  generate: (id, lang) => request("POST", `/posts/${id}/translations/${lang}/generate`),
-  /** @param {number} id @param {TranslationLang} lang @param {TranslationContent} content @returns {Promise<TranslationView>} */
-  saveDraft: (id, lang, content) => request("PATCH", `/posts/${id}/translations/${lang}/draft`, content),
-  /** @param {number} id @param {TranslationLang} lang @returns {Promise<null>} */
-  deleteDraft: (id, lang) => request("DELETE", `/posts/${id}/translations/${lang}/draft`),
-  /** @param {number} id @param {TranslationLang} lang @returns {Promise<TranslationView>} */
-  publish: (id, lang) => request("POST", `/posts/${id}/translations/${lang}/publish`),
+  /** LLM 번역 → 초안 (오래 걸릴 수 있음). base: 연 초안·공개본의 수정 시각, 둘 다 없었으면 "" (설계 33) @param {number} id @param {TranslationLang} lang @param {string} base @returns {Promise<TranslationView>} */
+  generate: (id, lang, base) => request("POST", `/posts/${id}/translations/${lang}/generate${baseQuery(base)}`),
+  /** @param {number} id @param {TranslationLang} lang @param {TranslationContent} content @param {string} base @returns {Promise<TranslationView>} */
+  saveDraft: (id, lang, content, base) => request("PATCH", `/posts/${id}/translations/${lang}/draft${baseQuery(base)}`, content),
+  /** @param {number} id @param {TranslationLang} lang @param {string} base @returns {Promise<null>} */
+  deleteDraft: (id, lang, base) => request("DELETE", `/posts/${id}/translations/${lang}/draft${baseQuery(base)}`),
+  /** @param {number} id @param {TranslationLang} lang @param {string} base @returns {Promise<TranslationView>} */
+  publish: (id, lang, base) => request("POST", `/posts/${id}/translations/${lang}/publish${baseQuery(base)}`),
   /** @param {number} id @param {TranslationLang} lang @returns {Promise<TranslationView>} */
   unpublish: (id, lang) => request("POST", `/posts/${id}/translations/${lang}/unpublish`),
 };
@@ -285,12 +285,12 @@ export const projectsApi = {
   list: (options = {}) => request("GET", options.deleted ? "/projects?deleted=1" : "/projects"),
   /** @param {ProjectInput} input @returns {Promise<Project>} */
   create: (input) => request("POST", "/projects", input),
-  /** @param {number} id @param {ProjectInput} input @returns {Promise<Project>} */
-  update: (id, input) => request("PUT", `/projects/${id}`, input),
+  /** base: 연 내용의 수정 시각 (설계 33) @param {number} id @param {ProjectInput} input @param {string | null} base @returns {Promise<Project>} */
+  update: (id, input, base) => request("PUT", `/projects/${id}${baseQuery(base)}`, input),
   /** @param {number} id @returns {Promise<Project>} */
   get: (id) => request("GET", `/projects/${id}`),
-  /** 본문만 저장 @param {number} id @param {string} body @returns {Promise<Project>} */
-  updateBody: (id, body) => request("PUT", `/projects/${id}/body`, { body }),
+  /** 본문만 저장 @param {number} id @param {string} body @param {string | null} base @returns {Promise<Project>} */
+  updateBody: (id, body, base) => request("PUT", `/projects/${id}/body${baseQuery(base)}`, { body }),
   /** 지금 프로젝트 번호 전부를 새 순서로 @param {number[]} ids @returns {Promise<Project[]>} */
   reorder: (ids) => request("PUT", "/projects/order", { ids }),
   /** 휴지통으로 @param {number} id @returns {Promise<void>} */

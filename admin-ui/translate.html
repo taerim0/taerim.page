@@ -52,6 +52,12 @@
         <button id="callout-help-button" class="help-button" type="button" aria-haspopup="dialog" aria-label="콜아웃 도움말" title="콜아웃 도움말">?</button>
       </div>
       <p id="state-help" class="state-help" hidden></p>
+      <!-- 저장 안 하고 닫힌 글 (설계 33, unsaved.js) -->
+      <div id="unsaved" class="unsaved" role="status" hidden>
+        <span id="unsaved-text" class="unsaved-text"></span>
+        <button id="unsaved-restore" class="button" type="button">이어서 쓰기</button>
+        <button id="unsaved-discard" class="button danger" type="button">버리기</button>
+      </div>
 
       <div class="editor-grid with-card">
         <!-- 왼쪽: 번역본 쓰기 = 흰 카드 (제목 → 도구 줄 → 본문) -->

@@ -7,6 +7,7 @@
  * - [영어로 번역]: 칸에 내용이 있으면 한 번 더 눌러 확인. 번역하는 동안 칸·버튼 모두 잠금
  * - 오른쪽 칸: 미리보기 / 한글 원문(공개된 한글, 읽기 전용) 전환
  * - 공개 사이트 반영은 글 목록의 [배포]
+ * - 저장 안 한 글 임시 보관(unsaved.js), 다른 곳에서 먼저 저장했을 때 비교(stale.js): 글 편집 화면과 같음 (설계 33)
  */
 import { bindCalloutHelp } from "./callout-help.js";
 import { ApiError, getLimits, postsApi, translationsApi } from "./api.js";
@@ -15,7 +16,9 @@ import { bindIndent } from "./indent.js";
 import { bindShortcuts } from "./shortcuts.js";
 import { bindImageUpload, waitForUploads } from "./image-upload.js";
 import { charCount, renderMarkdown } from "./lib.js";
+import { resolveStale, sendFresh, stopIfStale } from "./stale.js";
 import { clearNotice, formatDateTime, notify } from "./ui.js";
+import { bindUnsaved } from "./unsaved.js";
 
 /** @typedef {import("./api.js").TranslationView} TranslationView */
 /** @typedef {import("./api.js").TranslationLang} TranslationLang */
@@ -26,6 +29,7 @@ import { clearNotice, formatDateTime, notify } from "./ui.js";
 /** 편집기 값 (서버가 저장할 모양: 제목·요약은 앞뒤 공백 없이, 빈 요약은 "") @typedef {{ title: string, body: string, summary: string }} Values */
 
 const FIELDS = /** @type {const} */ (["title", "body", "summary"]);
+const FIELD_LABELS = { title: "제목", body: "본문", summary: "요약" };
 /** 언어 이름 (버튼·안내 글자) */
 const LANG_NAMES = /** @type {Record<TranslationLang, string>} */ ({ en: "영어" });
 
@@ -70,6 +74,8 @@ let source;
 let limits;
 /** 서버에 마지막으로 저장된 값 (초안, 없으면 공개본, 없으면 빈 값) */
 let saved = emptyValues();
+/** 그 내용의 수정 시각 (초안 → 공개본 → 둘 다 없으면 ""). 저장할 때 같이 보내서 비교한다 (설계 33) */
+let base = "";
 /** 요청 중이면 버튼을 잠근다 */
 let busy = false;
 /** 번역(LLM) 중이면 칸까지 잠근다 */
@@ -98,6 +104,8 @@ const changedFields = () => {
   return FIELDS.filter((field) => now[field] !== saved[field]);
 };
 const isDirty = () => changedFields().length > 0;
+const sameField = (/** @type {Values} */ a, /** @type {Values} */ b, /** @type {Field} */ field) => a[field] === b[field];
+const baseOf = (/** @type {TranslationView} */ v) => (v.draft ?? v.published)?.updatedAt ?? "";
 const hasContent = () => FIELDS.some((field) => inputs[field].value.trim() !== "");
 
 // ── 불러오기 ─────────────────────────────────────────
@@ -127,23 +135,42 @@ async function load() {
   editor.hidden = false;
   setPreviewOpen(initialPreviewState());
   refresh();
+  unsaved.start();
   inputs.title.focus();
 }
+
+const unsaved = bindUnsaved({
+  fields: FIELDS,
+  same: sameField,
+  snapshot: () => ({ target: `translation:${postId}:${lang}`, values: currentValues(), saved, base }),
+  restore: (values, item, rewind) => {
+    if (rewind) {
+      saved = item.saved;
+      base = item.base ?? "";
+    }
+    for (const field of FIELDS) inputs[field].value = values[field];
+    clearErrors();
+    renderPane();
+    refresh();
+  },
+});
 
 /**
  * 서버 응답으로 상태를 맞춘다.
  * overwriteInputs가 false면 요청을 보내는 동안 또 고친 칸은 그대로 두고, 보낸 그대로인 칸만 서버 값으로
  * @param {TranslationView} next
- * @param {{ overwriteInputs: boolean, sent?: Values }} options
+ * only가 있으면 그 칸만 서버 값으로
+ * @param {{ overwriteInputs: boolean, sent?: Values, only?: readonly Field[] }} options
  */
-function setView(next, { overwriteInputs, sent }) {
+function setView(next, { overwriteInputs, sent, only }) {
   view = next;
   const values = valuesOf(next);
   const before = currentValues();
   for (const field of FIELDS) {
-    if (overwriteInputs || (sent !== undefined && before[field] === sent[field])) inputs[field].value = values[field];
+    if (overwriteInputs || only?.includes(field) || (sent !== undefined && before[field] === sent[field])) inputs[field].value = values[field];
   }
   saved = values;
+  base = baseOf(next);
   renderStatus();
   renderPane();
 }
@@ -211,6 +238,7 @@ function refresh() {
   buttons.discard.disabled = busy;
   for (const field of FIELDS) inputs[field].disabled = translating;
   imageButton.disabled = translating;
+  unsaved.changed();
 }
 
 /** 칸별 "n / 최대". 넘친 칸이 있으면 true @param {Values} now */
@@ -348,12 +376,42 @@ async function run(task) {
 async function save({ quiet = false } = {}) {
   if (!(await waitForUploads())) return false;
   if (!isDirty()) return true;
-  const sent = currentValues();
-  return run(async () => {
-    const next = await translationsApi.saveDraft(postId, lang, { ...sent, summary: sent.summary || null });
+  let stopped = false;
+  /** 다른 곳에서 가져온 칸 이름들 */
+  let taken = "";
+  const send = async () => {
+    const sent = currentValues();
+    const next = await translationsApi.saveDraft(postId, lang, { ...sent, summary: sent.summary || null }, base);
     setView(next, { overwriteInputs: false, sent });
-    if (!quiet) notify("저장했어요", "info");
+  };
+  const ok = await run(async () => {
+    ({ stopped, taken } = await sendFresh({ send, catchUp, isDirty }));
+    if (stopped) return;
+    void unsaved.offer();
+    if (taken) notify(`다른 곳에서 바꾼 ${taken}도 함께 저장했어요${quiet ? ". 확인한 뒤 다시 눌러 주세요" : ""}`, "info");
+    else if (!quiet) notify("저장했어요", "info");
   });
+  // 못 본 내용이 섞였으면 이어서 공개하지 않는다
+  return ok && !stopped && !(quiet && taken);
+}
+
+/** 다른 곳에서 먼저 저장했을 때: 다시 읽어 편집기에 합친다. 저장은 하지 않는다 @returns {Promise<import("./stale.js").CaughtUp>} */
+async function catchUp() {
+  const next = await translationsApi.get(postId, lang);
+  const result = await resolveStale({
+    labels: FIELD_LABELS,
+    same: sameField,
+    values: { opened: saved, mine: currentValues(), theirs: valuesOf(next) },
+    savedAt: baseOf(next) || null,
+    href: `/posts/translate/${postId}/${lang}`,
+    stash: unsaved.stash,
+  });
+  if (!result) return null;
+  setView(next, { overwriteInputs: result.use === "theirs", only: result.taken });
+  if (result.use === "mine") return { asked: result.asked, taken: result.takenNames };
+  void unsaved.offer();
+  notify("저장된 글을 열었어요. 쓰던 글은 위 줄에서 다시 열 수 있어요", "info");
+  return null;
 }
 
 /** LLM 번역 → 초안. 결과로 칸을 채운다 (저장 안 한 내용은 덮어씀 — 확인은 부르는 쪽) */
@@ -361,22 +419,24 @@ async function generate() {
   translating = true;
   buttons.generate.textContent = "번역 중…";
   notify(`${langName}로 번역하고 있어요. 글이 길면 1분쯤 걸릴 수 있어요`, "info");
-  const ok = await run(async () => {
-    setView(await translationsApi.generate(postId, lang), { overwriteInputs: true });
-  });
+  const task = async () => {
+    setView(await translationsApi.generate(postId, lang, base), { overwriteInputs: true });
+    notify("번역했어요. 읽어 보고 고친 뒤 공개해 주세요", "info");
+  };
+  await run(() => stopIfStale(task, catchUp));
   translating = false;
   renderStatus();
   refresh();
-  if (ok) notify("번역했어요. 읽어 보고 고친 뒤 공개해 주세요", "info");
 }
 
 /** 공개: 저장 안 한 게 있으면 먼저 저장 */
 async function publish() {
   if (!(await save({ quiet: true }))) return;
-  await run(async () => {
-    setView(await translationsApi.publish(postId, lang), { overwriteInputs: false, sent: saved });
+  const task = async () => {
+    setView(await translationsApi.publish(postId, lang, base), { overwriteInputs: false, sent: saved });
     notify(`${langName}본을 공개했어요. 배포하면 공개 사이트에 나가요`, "info");
-  });
+  };
+  await run(() => stopIfStale(task, catchUp));
 }
 
 async function unpublish() {
@@ -388,12 +448,13 @@ async function unpublish() {
 
 /** 초안 버리기 → 칸을 공개본(있으면)으로 되돌림 (저장 안 한 내용도 버려짐) */
 async function discard() {
-  await run(async () => {
-    await translationsApi.deleteDraft(postId, lang);
+  const task = async () => {
+    await translationsApi.deleteDraft(postId, lang, base);
     setView(await translationsApi.get(postId, lang), { overwriteInputs: true });
     renderPane();
     notify("초안을 버렸어요", "info");
-  });
+  };
+  await run(() => stopIfStale(task, catchUp));
 }
 
 /**

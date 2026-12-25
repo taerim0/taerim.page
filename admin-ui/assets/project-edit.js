@@ -8,6 +8,7 @@
  * - 저장 = 새 것이면 POST(이름·본문·정보 한 번에) 후 /projects/edit/:id로 주소만 바꿈, 있던 거면 PUT. 공개 사이트는 [배포]해야 바뀜
  * - [휴지통으로] → 목록 (목록의 [휴지통]에서 되살리기)
  * - 저장 안 하고 떠나면 확인. Ctrl+S = 저장
+ * - 저장 안 한 내용 임시 보관(unsaved.js), 다른 곳에서 먼저 저장했을 때 비교(stale.js): 글 편집 화면과 같음 (설계 33)
  */
 import { ApiError, listTags, projectsApi } from "./api.js";
 import { bindCalloutHelp } from "./callout-help.js";
@@ -17,7 +18,9 @@ import { bindIndent } from "./indent.js";
 import { charCount, normalizeTag, renderMarkdown } from "./lib.js";
 import { cardTarget, clampCardTags, isImageUrl, projectCard, STATUS_NAMES } from "./project-card.js";
 import { bindShortcuts } from "./shortcuts.js";
+import { resolveStale, sendFresh } from "./stale.js";
 import { clearNotice, confirmDialog, el, flash, formatDateTime, notify } from "./ui.js";
+import { bindUnsaved } from "./unsaved.js";
 
 /** @typedef {import("./api.js").Project} Project */
 /** @typedef {import("./api.js").ProjectInput} ProjectInput */
@@ -31,6 +34,8 @@ const LIMITS = { title: 100, summary: 200, body: 50000 };
 const TAG_COUNT = 30;
 /** 서버에 보내는 칸 전부 (currentInput과 같게) */
 const PROJECT_KEYS = /** @type {const} */ (["title", "summary", "thumbnail", "startedOn", "endedOn", "status", "repoUrl", "siteUrl", "body", "tags", "visible"]);
+/** 칸 이름 (겹쳤을 때 알림) @type {Record<keyof ProjectInput, string>} */
+const FIELD_LABELS = { title: "이름", summary: "소개", thumbnail: "대표 이미지", startedOn: "시작한 달", endedOn: "끝난 달", status: "상태", repoUrl: "저장소 링크", siteUrl: "사이트 링크", body: "본문", tags: "태그", visible: "공개 여부" };
 /** 많이 쓴 태그 제안 수 */
 const SUGGEST_COUNT = 8;
 const PREVIEW_PREF_KEY = "project-preview";
@@ -60,6 +65,8 @@ let tags = [];
 /** 태그 이름 → 글·노트 수 (GET /api/tags count) */
 let postTagCounts = new Map();
 let saved = "";
+/** 저장된 내용의 수정 시각. 저장할 때 같이 보내서 비교한다 (설계 33) */
+let base = /** @type {string | null} */ (null);
 let busy = false;
 let uploading = false;
 /** @type {"detail" | "card"} */
@@ -71,6 +78,7 @@ let metaSession = { cancelled: false };
 
 const snapshot = () => JSON.stringify(currentInput());
 const isDirty = () => snapshot() !== saved;
+const sameField = (/** @type {ProjectInput} */ a, /** @type {ProjectInput} */ b, /** @type {keyof ProjectInput} */ field) => JSON.stringify(a[field]) === JSON.stringify(b[field]);
 
 /** 이번 달 YYYY-MM (한국) */
 function thisMonth() {
@@ -98,12 +106,14 @@ function currentInput() {
 /**
  * 칸 채우기
  * @param {Project | null} project
- * @param {ProjectInput} [sent] 저장할 때 보낸 값. 있으면 저장하는 동안 또 고친 칸은 건드리지 않음
+ * @param {{ sent?: ProjectInput, only?: readonly (keyof ProjectInput)[] }} [options]
+ *   sent: 저장할 때 보낸 값. 있으면 저장하는 동안 또 고친 칸은 건드리지 않음 / only: 이 칸만 채움
  */
-function fill(project, sent) {
+function fill(project, { sent, only } = {}) {
   current = project;
+  base = project?.updatedAt ?? null;
   const now = currentInput();
-  const touched = sent ? PROJECT_KEYS.filter((key) => JSON.stringify(now[key]) !== JSON.stringify(sent[key])) : [];
+  const touched = PROJECT_KEYS.filter((key) => (only ? !only.includes(key) : sent !== undefined && !sameField(now, sent, key)));
   /** @param {keyof ProjectInput} key @param {() => void} set */
   const put = (key, set) => {
     if (!touched.includes(key)) set();
@@ -155,7 +165,34 @@ function refresh() {
   renderSuggest();
   renderThumb();
   schedulePreview();
+  unsaved.changed();
 }
+
+// ── 임시 보관 (설계 33) ───────────────────────────────
+
+/** 보관한 값이나 합친 값을 칸에 @param {ProjectInput} values */
+function setInputs(values) {
+  for (const field of TEXT_FIELDS) inputs[field].value = values[field] ?? "";
+  body.value = values.body;
+  visibleBox.checked = values.visible;
+  tags = [...values.tags];
+}
+
+const unsaved = bindUnsaved({
+  fields: PROJECT_KEYS,
+  same: sameField,
+  snapshot: () => ({ target: current ? `project:${current.id}` : "project:new", values: currentInput(), saved: /** @type {ProjectInput} */ (JSON.parse(saved)), base }),
+  label: (item) => (current === null && item.values.title ? `저장 안 한 새 프로젝트가 있어요 · ${item.values.title}` : "저장 안 한 내용이 있어요"),
+  restore: (values, item, rewind) => {
+    if (rewind) {
+      saved = JSON.stringify(item.saved);
+      base = item.base;
+    }
+    setInputs(values);
+    clearErrors();
+    refresh();
+  },
+});
 
 // ── 미리보기 [상세 | 카드] ────────────────────────────
 
@@ -352,18 +389,48 @@ async function save() {
   clearErrors();
   try {
     const created = current === null;
-    const sent = currentInput();
-    const result = current ? await projectsApi.update(current.id, sent) : await projectsApi.create(sent);
-    projects = [result, ...projects.filter((project) => project.id !== result.id)];
-    fill(result, sent);
-    if (created) history.replaceState(null, "", `/projects/edit/${result.id}`);
-    notify("저장했어요. 배포하면 공개 사이트에 반영돼요", "info");
+    const send = async () => {
+      const sent = currentInput();
+      const result = current ? await projectsApi.update(current.id, sent, base) : await projectsApi.create(sent);
+      projects = [result, ...projects.filter((project) => project.id !== result.id)];
+      fill(result, { sent });
+      if (created) history.replaceState(null, "", `/projects/edit/${result.id}`);
+    };
+    const { stopped, taken } = await sendFresh({ send, catchUp, isDirty });
+    if (stopped) return;
+    void unsaved.offer();
+    notify(taken ? `다른 곳에서 바꾼 ${taken}도 함께 저장했어요` : "저장했어요. 배포하면 공개 사이트에 반영돼요", "info");
   } catch (error) {
     showError(error, "저장하지 못했어요");
   } finally {
     busy = false;
     refresh();
   }
+}
+
+/** 다른 곳에서 먼저 저장했을 때: 다시 읽어 편집기에 합친다. 저장은 하지 않는다 @returns {Promise<import("./stale.js").CaughtUp>} */
+async function catchUp() {
+  if (!current) return null;
+  const project = await projectsApi.get(current.id);
+  if (project.deletedAt !== null) throw new ApiError(409, "conflict", "다른 곳에서 휴지통으로 옮긴 프로젝트예요. 목록의 [휴지통]에서 먼저 되살려 주세요");
+  const theirs = /** @type {ProjectInput} */ (Object.fromEntries(PROJECT_KEYS.map((key) => [key, project[key]])));
+  const result = await resolveStale({
+    labels: FIELD_LABELS,
+    same: sameField,
+    values: { opened: JSON.parse(saved), mine: currentInput(), theirs },
+    savedAt: project.updatedAt,
+    href: `/projects/edit/${project.id}`,
+    stash: unsaved.stash,
+  });
+  if (!result) return null;
+  if (result.use === "mine") {
+    fill(project, { only: result.taken });
+    return { asked: result.asked, taken: result.takenNames };
+  }
+  fill(project);
+  void unsaved.offer();
+  notify("저장된 내용을 열었어요. 쓰던 내용은 위 줄에서 다시 열 수 있어요", "info");
+  return null;
 }
 
 async function remove() {
@@ -376,6 +443,7 @@ async function remove() {
   try {
     await projectsApi.remove(target.id);
     saved = snapshot();
+    unsaved.forget();
     flash("휴지통으로 옮겼어요");
     location.href = "/projects";
   } catch (error) {
@@ -407,6 +475,7 @@ async function load() {
   $("loading").hidden = true;
   editor.hidden = false;
   setPreviewOpen(initialPreviewState());
+  unsaved.start();
   (current ? body : inputs.title).focus();
 }
 

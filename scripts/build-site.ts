@@ -42,6 +42,8 @@ import { buildSite, kindRedirects } from "../src/site/build.ts";
 import { D1ActivityRepository } from "../src/activities/activities.ts";
 import { D1ProjectRepository } from "../src/projects/projects.ts";
 import type { ProjectRepository } from "../src/projects/projects.ts";
+import { D1SeriesRepository } from "../src/series/series.ts";
+import type { SeriesRepository } from "../src/series/series.ts";
 import { D1ViewsRepository, viewsByPost } from "../src/stats/views.ts";
 import type { ActivityRepository } from "../src/activities/activities.ts";
 import { DEFAULT_SETTINGS, D1SettingsRepository } from "../src/settings/settings.ts";
@@ -76,6 +78,7 @@ interface Source {
   settings: SettingsRepository;
   activities: ActivityRepository;
   projects: ProjectRepository;
+  series: SeriesRepository;
   views: D1ViewsRepository;
   files: ImageStore;
   close(): Promise<void>;
@@ -107,6 +110,7 @@ async function openRemote(): Promise<Source> {
     settings: new D1SettingsRepository(db),
     activities: new D1ActivityRepository(db),
     projects: new D1ProjectRepository(db),
+    series: new D1SeriesRepository(db),
     views: new D1ViewsRepository(db),
     files: new R2ImageStore(bucket),
     close: async () => {},
@@ -125,6 +129,7 @@ async function openLocal(): Promise<Source> {
     settings: new D1SettingsRepository(proxy.env.DB),
     activities: new D1ActivityRepository(proxy.env.DB),
     projects: new D1ProjectRepository(proxy.env.DB),
+    series: new D1SeriesRepository(proxy.env.DB),
     views: new D1ViewsRepository(proxy.env.DB),
     files: new R2ImageStore(proxy.env.IMAGES),
     close: () => proxy.dispose(),
@@ -248,6 +253,8 @@ async function main(): Promise<void> {
     const activityBodies = activities.flatMap((activity) => [activity.body, activity.bodyEn ?? ""]);
     // 프로젝트 (설계 18·18-7): 공개 카드의 대표 이미지 + 상세 페이지 본문의 이미지도 복사
     const projects = (await source.projects.list()).filter((project) => project.visible);
+    // 시리즈 (설계 32): 못 읽으면 멈춤 (차례가 빠진 사이트를 배포하지 않게)
+    const series = await source.series.list();
     const imageUsers = [
       ...posts,
       ...translations.map((t) => ({ id: t.postId, body: t.body, thumbnail: null })),
@@ -263,7 +270,7 @@ async function main(): Promise<void> {
     const github = await readGithub(settings.github);
     // 모든 페이지에 들어가는 방문자 스크립트 (설계 31)
     const siteScript = await bundleSiteScript();
-    const files = await buildSite({ site: SITE_CONFIG, settings, activities, projects, posts, translations, tagParents, views, github, siteScript, images: images.map((image) => image.info) });
+    const files = await buildSite({ site: SITE_CONFIG, settings, activities, projects, series, posts, translations, tagParents, views, github, siteScript, images: images.map((image) => image.info) });
 
     // 지난 빌드의 파일(지운 글 등)이 남지 않게 통째로 비우고 다시 쓴다
     await rm(OUT_DIR, { recursive: true, force: true });

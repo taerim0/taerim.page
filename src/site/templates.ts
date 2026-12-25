@@ -25,6 +25,7 @@ import { formatDate, formatDay, LOCALES, localizedPath, MESSAGES, SOURCE_LOCALE 
 import type { Locale } from "./i18n.ts";
 import type { TagScope } from "./paths.ts";
 import type { ImageSize } from "./images.ts";
+import type { SeriesView } from "./series.ts";
 import { activityAnchor, ARCHIVE_PATH, DAILY_PATH, entryPath, NOTES_PATH, scopeOfKind, TRAVEL_PATH, pagePath, projectPath, PROJECTS_PATH, SCOPE_PATHS, scopedTagPath, POSTS_PATH, SEARCH_BODY_PATH, SEARCH_INDEX_PATH, SEARCH_PATH, STATS_PATH, tagPath, TAGS_PATH } from "./paths.ts";
 
 /** 템플릿 결과 (값이 모두 동기라 실제로는 바로 문자열이 나오지만, 타입상 Promise일 수 있음 → 빌드에서 await) */
@@ -485,6 +486,8 @@ interface PostPageProps {
   alternates?: readonly Locale[];
   /** 이전(더 옛날)·다음(더 새) 글 (설계 15-6). 없으면 그쪽 칸은 비움 */
   neighbors?: { prev?: PostCardData; next?: PostCardData };
+  /** 들어 있는 시리즈 (설계 32). 없으면 시리즈 표시 없음 */
+  series?: SeriesView;
   /** 조회 수 (설계 2-2, 한·영 합계). 0이거나 없으면 안 보임 */
   views?: number;
   /** 이미지 주소 → 원래 크기 (대표 이미지에 width·height → 그림이 떠도 본문이 밀리지 않음) */
@@ -495,7 +498,7 @@ interface PostPageProps {
  * 글 페이지. 목차는 본문 앞에 두고, 넓은 화면에서는 CSS로 옆에 붙인다 (좁으면 제목 아래 그대로).
  * 제목이 하나뿐이거나 없으면 목차를 넣지 않는다.
  */
-export function postPage({ site, locale = SOURCE_LOCALE, post, bodyHtml, toc, alternates, neighbors, views, imageSizes }: PostPageProps): Html {
+export function postPage({ site, locale = SOURCE_LOCALE, post, bodyHtml, toc, alternates, neighbors, series, views, imageSizes }: PostPageProps): Html {
   return layout({
     site,
     locale,
@@ -509,8 +512,8 @@ export function postPage({ site, locale = SOURCE_LOCALE, post, bodyHtml, toc, al
     moduleScript: site.giscus ? COMMENTS_SCRIPT : undefined,
     bodyClass: "page-post",
     section: scopeOfKind(post.kind),
-    body: postLayout(locale, toc, html`${article(locale, post, bodyHtml, { views, hero: true, imageSizes })}
-        ${postNav(locale, neighbors)}
+    body: postLayout(locale, toc, html`${article(locale, post, bodyHtml, { views, hero: true, imageSizes, series })}${series ? seriesBox(locale, series) : ""}
+        ${postNav(locale, neighbors, series ? seriesNavLabels(locale, series) : undefined)}
         ${site.giscus ? comments(locale, site.giscus, post.id) : ""}`),
   });
 }
@@ -573,18 +576,48 @@ function postNav(locale: Locale, neighbors: PostPageProps["neighbors"], labels?:
     </nav>`;
 }
 
+/** 시리즈 차례 상자의 id (제목 위 한 줄에서 여기로). 본문 제목의 id는 모두 소문자라, 대문자를 넣어 "Series"라는 제목과 겹치지 않게 */
+const SERIES_ANCHOR = "postSeries";
+
+/** 제목 위 한 줄: 시리즈 이름 · 2 / 5 (설계 32-4). 누르면 본문 아래 차례로 */
+function seriesLine(series: SeriesView): Html {
+  return html`<p class="series-line"><a href="#${SERIES_ANCHOR}"${series.titleLang ? html` lang="${series.titleLang}"` : ""}>${series.title}</a> <span class="series-count">${series.index + 1} / ${series.posts.length}</span></p>`;
+}
+
+/** 본문 바로 아래 차례 (설계 32-4): 지금 글은 진하게, 링크 아님. 미번역 글은 목록과 같은 표시 */
+function seriesBox(locale: Locale, series: SeriesView): Html {
+  return html`
+        <nav class="series card" id="${SERIES_ANCHOR}" aria-label="${MESSAGES[locale].seriesLabel}">
+          <p class="series-title"${series.titleLang ? html` lang="${series.titleLang}"` : ""}>${series.title}</p>
+          <ol>${series.posts.map((post, index) => {
+            const korean = isUntranslated(locale, post);
+            const title = html`<span${korean ? html` lang="ko"` : ""}>${post.title}</span>${korean ? koreanBadge(locale) : ""}`;
+            return index === series.index
+              ? html`<li aria-current="page">${title}</li>`
+              : html`<li><a href="${localizedPath(locale, entryPath(post))}">${title}</a></li>`;
+          })}</ol>
+        </nav>`;
+}
+
+/** 이전·다음 이름표: 시리즈 안의 글이면 "시리즈 이전 글", 밖으로 나가는 쪽은 평소대로 */
+function seriesNavLabels(locale: Locale, series: SeriesView): { prev: string; next: string } {
+  const m = MESSAGES[locale];
+  return { prev: series.index > 0 ? m.prevInSeries : m.prevPost, next: series.index < series.posts.length - 1 ? m.nextInSeries : m.nextPost };
+}
+
 /**
  * 글 박스 (글 페이지와 미번역 페이지가 같이 씀, 설계 16-3):
  * 대표 이미지(있을 때만, 맨 위) → 제목 → 요약 → 날짜·조회 수·태그 → 구분선 → 본문
  */
-function article(locale: Locale, post: Post, bodyHtml: string, { views, hero = false, imageSizes }: { views?: number; hero?: boolean; imageSizes?: ReadonlyMap<string, ImageSize> } = {}): Html {
+function article(locale: Locale, post: Post, bodyHtml: string, { views, hero = false, imageSizes, series }: { views?: number; hero?: boolean; imageSizes?: ReadonlyMap<string, ImageSize>; series?: SeriesView } = {}): Html {
   const size = post.thumbnail ? imageSizes?.get(post.thumbnail) : undefined;
   return html`
     <article class="post card">
       ${hero && post.thumbnail ? html`<img class="post-hero" src="${post.thumbnail}" alt=""${size ? html` width="${size.width}" height="${size.height}"` : ""}>` : ""}
       <div class="post-inner">
         <header class="post-header">
-          <h1 class="post-title">${post.title}</h1>
+          ${series ? html`${seriesLine(series)}
+          ` : ""}<h1 class="post-title">${post.title}</h1>
           ${post.summary ? html`<p class="post-summary">${post.summary}</p>` : ""}
           ${postMeta(locale, post, views)}
         </header>

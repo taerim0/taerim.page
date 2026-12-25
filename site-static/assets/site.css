@@ -223,6 +223,20 @@ a { color: var(--accent); }
 .toc li a:hover { color: var(--accent); }
 .toc .toc-level-2 a { padding-left: 24px; }
 .toc .toc-level-3 a { padding-left: 38px; }
+/* 시리즈 (설계 32): 제목 위 한 줄 + 본문 아래 차례 */
+.series-line { margin: 0 0 8px; font-size: .92em; font-weight: 600; line-height: 1.5; }
+.series-line a { color: var(--accent); text-decoration: none; }
+.series-line a:hover { text-decoration: underline; }
+.series-count { margin-left: 4px; color: var(--muted); font-weight: 400; white-space: nowrap; }
+.series { padding: 20px 24px; scroll-margin-top: 16px; }
+.series-title { margin: 0 0 10px; font-weight: 700; }
+.series ol { margin: 0; padding-left: 1.7em; }
+.series li { padding: 3px 0; line-height: 1.5; overflow-wrap: anywhere; }
+.series li::marker { color: var(--muted); font-weight: 400; font-variant-numeric: tabular-nums; }
+.series li a { color: var(--text); text-decoration: none; }
+.series li a:hover { color: var(--accent); text-decoration: underline; }
+.series li[aria-current] { font-weight: 700; }
+.series .lang-badge { font-size: .72em; }
 /* 이전·다음 글 두 칸 (설계 15-6) */
 .post-nav { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
 @media (max-width: 599px) { .post-nav { grid-template-columns: 1fr; } .post-nav-empty { display: none; } }

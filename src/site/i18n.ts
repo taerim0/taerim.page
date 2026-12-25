@@ -166,6 +166,10 @@ export interface Messages {
   commentsNeedJs: string;
   prevPost: string;
   nextPost: string;
+  /** 시리즈 (설계 32): 차례 상자 이름, 시리즈 안의 이전·다음 */
+  seriesLabel: string;
+  prevInSeries: string;
+  nextInSeries: string;
   /** 검색 (설계 15-7) */
   navSearch: string;
   searchHeading: string;
@@ -294,6 +298,9 @@ export const MESSAGES: Record<Locale, Messages> = {
     commentsNeedJs: "반응·댓글은 JavaScript가 필요해요. 토론은 여기서 볼 수 있어요:",
     prevPost: "← 이전 글",
     nextPost: "다음 글 →",
+    seriesLabel: "시리즈",
+    prevInSeries: "← 시리즈 이전 글",
+    nextInSeries: "시리즈 다음 글 →",
     navSearch: "검색",
     searchHeading: "검색",
     searchLabel: "찾을 말",
@@ -418,6 +425,9 @@ export const MESSAGES: Record<Locale, Messages> = {
     commentsNeedJs: "Reactions and comments need JavaScript. You can read the discussions here:",
     prevPost: "← Previous",
     nextPost: "Next →",
+    seriesLabel: "Series",
+    prevInSeries: "← Previous in series",
+    nextInSeries: "Next in series →",
     navSearch: "Search",
     searchHeading: "Search",
     searchLabel: "Search for",

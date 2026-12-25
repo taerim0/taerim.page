@@ -10,6 +10,7 @@ import type { Activity } from "../activities/activities.ts";
 import { byNewestActivity } from "../activities/activities.ts";
 import type { Project } from "../projects/projects.ts";
 import { byProjectOrder } from "../projects/projects.ts";
+import type { Series } from "../series/series.ts";
 import { renderDocument, renderMarkdown } from "../markdown/index.ts";
 import { compareTagNames } from "../posts/tag-order.ts";
 import { TagTree } from "../posts/tag-tree.ts";
@@ -24,6 +25,8 @@ import { imageSizeMap } from "./images.ts";
 import type { ImageSize } from "./images.ts";
 import { groupArchive, postDate } from "./archive.ts";
 import { htmlToText } from "./search.ts";
+import { seriesByPost, seriesNeighbors, seriesView } from "./series.ts";
+import type { NeighborIds } from "./series.ts";
 import { computeStats } from "./stats.ts";
 import type { SiteStats } from "./stats.ts";
 import type { SearchBodies, SearchIndex, SearchItem } from "./search.ts";
@@ -47,6 +50,8 @@ export interface BuildInput {
   activities?: Activity[];
   /** 프로젝트 (설계 18): 숨김·휴지통 것은 여기서 거름 */
   projects?: readonly Project[];
+  /** 시리즈 (설계 32): 글·노트 페이지의 차례와 이전·다음. 초안은 여기서 거름 */
+  series?: readonly Series[];
   /** 공개 글들 (본문 포함). 초안·휴지통 글이 섞여 있어도 여기서 한 번 더 걸러낸다 */
   posts: Post[];
   /** 공개된 번역본들 (언어 섞여도 됨). 공개된 한글 글의 것만 쓴다 (설계 12-11) */
@@ -86,7 +91,7 @@ export function applySettings(site: SiteConfig, settings: SiteSettings | undefin
  * 사이트 전체를 만든다. 한국어 페이지들 + 번역 언어마다 같은 구성의 /{언어}/… 페이지들 (설계 12-11)
  * @returns 주소("/", "/posts/7", "/en/posts/7", "/rss.xml" …) → 파일 내용. 주소 순서는 정해져 있지 않다
  */
-export async function buildSite({ site: baseSite, settings, activities = [], projects = [], posts, translations = [], images = [], tagParents = [], views, github = null, siteScript, today = formatDate(new Date().toISOString(), SOURCE_LOCALE) }: BuildInput): Promise<Map<string, string>> {
+export async function buildSite({ site: baseSite, settings, activities = [], projects = [], series = [], posts, translations = [], images = [], tagParents = [], views, github = null, siteScript, today = formatDate(new Date().toISOString(), SOURCE_LOCALE) }: BuildInput): Promise<Map<string, string>> {
   const site = { ...applySettings(baseSite, settings), script: siteScript };
   const imageSizes = imageSizeMap(images);
   const tree = new TagTree(tagParents);
@@ -157,11 +162,14 @@ export async function buildSite({ site: baseSite, settings, activities = [], pro
     return document;
   };
   /** 글 → 같은 종류 안에서 이전(더 옛날)·다음(더 새) 글 id (설계 15-6·17) */
-  const neighborIds = new Map<number, { prev?: number; next?: number }>();
+  const neighborIds = new Map<number, NeighborIds>();
   for (const kind of POST_KINDS) {
     const list = published.filter((post) => kindOf(post) === kind);
     list.forEach((post, index) => neighborIds.set(post.id, { prev: list[index + 1]?.id, next: list[index - 1]?.id }));
   }
+  /** 글·노트 → 시리즈 (설계 32). 시리즈 안에서는 이전·다음이 시리즈 순서 */
+  const seriesOf = seriesByPost(series, new Set(publishedTech.map((post) => post.id)));
+  for (const [id, item] of seriesOf) neighborIds.set(id, seriesNeighbors(id, item, neighborIds.get(id)!));
   /** 노트 탭 왼쪽 카드 (설계 19): 노트만 셈, 해마다 카드 없음 */
   const notesBrowse: ListBrowse = { scope: "notes", total: publishedNotes.length, tags: noteTags, years: [] };
   /** 여행·일상 왼쪽 카드 (설계 29-3): 그 종류만 셈, 해마다 카드 없음 */
@@ -215,16 +223,18 @@ export async function buildSite({ site: baseSite, settings, activities = [], pro
       const path = localizedPath(locale, entryPath(post));
       const { prev, next } = neighborIds.get(post.id)!;
       const neighbors = { prev: prev === undefined ? undefined : cards.get(prev), next: next === undefined ? undefined : cards.get(next) };
+      const inSeries = seriesOf.get(post.id);
+      const shownSeries = inSeries && seriesView(locale, post.id, inSeries, cards);
       if (locale === SOURCE_LOCALE) {
         const { html, toc } = renderKorean(post.body);
         bodyHtmlOf.set(post.id, html);
-        await add(path, (isLifeKind(post.kind) ? lifePostPage : postPage)({ site, post, bodyHtml: html, toc, alternates: localesOf(post.id), neighbors, views: views?.get(post.id), imageSizes }));
+        await add(path, (isLifeKind(post.kind) ? lifePostPage : postPage)({ site, post, bodyHtml: html, toc, alternates: localesOf(post.id), neighbors, series: shownSeries, views: views?.get(post.id), imageSizes }));
         lastmod.set(path, post.updatedAt);
       } else if (translation) {
         const { html, toc } = renderDocument(translation.body, { imageSizes, locale });
         const translated = { ...post, title: translation.title, summary: translation.summary };
         bodyHtmlOf.set(post.id, html);
-        await add(path, (isLifeKind(post.kind) ? lifePostPage : postPage)({ site, locale, post: translated, bodyHtml: html, toc, alternates: localesOf(post.id), neighbors, views: views?.get(post.id), imageSizes }));
+        await add(path, (isLifeKind(post.kind) ? lifePostPage : postPage)({ site, locale, post: translated, bodyHtml: html, toc, alternates: localesOf(post.id), neighbors, series: shownSeries, views: views?.get(post.id), imageSizes }));
         lastmod.set(path, translation.updatedAt);
       } else {
         const { html } = renderKorean(post.body);
